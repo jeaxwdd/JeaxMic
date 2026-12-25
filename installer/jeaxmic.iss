@@ -1,5 +1,6 @@
 ﻿; JeaxMic setup. Build with: python scripts/build_setup.py
-; Installs for the current user only, so it never asks for administrator rights.
+; Installs for the current user only. Windows asks for administrator rights only
+; when VB-CABLE is missing, because a driver needs them.
 #ifndef Version
   #error Build with scripts/build_setup.py, which passes the version
 #endif
@@ -64,6 +65,26 @@ it.GetCable=Scarica VB-Cable, il microfono virtuale per Discord (apre il sito)
 pl.GetCable=Pobierz VB-Cable, wirtualny mikrofon dla Discorda (otwiera stronę)
 nl.GetCable=VB-Cable ophalen, de virtuele microfoon voor Discord (opent de website)
 ru.GetCable=Скачать VB-Cable — виртуальный микрофон для Discord (откроется сайт)
+en.InstallCable=Install VB-CABLE, the virtual microphone other apps need (by VB-Audio, www.vb-cable.com; donationware, all participations are welcome)
+en.InstallingCable=Installing VB-CABLE. Choose Yes if Windows asks for permission...
+tr.InstallCable=Diğer programların kullandığı sanal mikrofonu, VB-CABLE'ı kur (yapımcı: VB-Audio, www.vb-cable.com; bağışla desteklenir, her katkı değerlidir)
+tr.InstallingCable=VB-CABLE kuruluyor. Windows izin isterse Evet'i seç...
+de.InstallCable=VB-CABLE installieren, das virtuelle Mikrofon für andere Apps (von VB-Audio, www.vb-cable.com; Donationware, jeder Beitrag ist willkommen)
+de.InstallingCable=VB-CABLE wird installiert. Wähle Ja, wenn Windows um Erlaubnis fragt...
+es.InstallCable=Instalar VB-CABLE, el micrófono virtual que usan otras apps (de VB-Audio, www.vb-cable.com; donationware, toda aportación es bienvenida)
+es.InstallingCable=Instalando VB-CABLE. Elige Sí si Windows pide permiso...
+fr.InstallCable=Installer VB-CABLE, le micro virtuel requis par les autres apps (par VB-Audio, www.vb-cable.com ; donationware, toute participation est la bienvenue)
+fr.InstallingCable=Installation de VB-CABLE. Choisissez Oui si Windows demande l'autorisation...
+pt.InstallCable=Instalar o VB-CABLE, o microfone virtual que outros apps usam (de VB-Audio, www.vb-cable.com; donationware, toda contribuição é bem-vinda)
+pt.InstallingCable=Instalando o VB-CABLE. Escolha Sim se o Windows pedir permissão...
+it.InstallCable=Installa VB-CABLE, il microfono virtuale usato dalle altre app (di VB-Audio, www.vb-cable.com; donationware, ogni contributo è benvenuto)
+it.InstallingCable=Installazione di VB-CABLE. Scegli Sì se Windows chiede il permesso...
+pl.InstallCable=Zainstaluj VB-CABLE, wirtualny mikrofon dla innych aplikacji (autor: VB-Audio, www.vb-cable.com; donationware, każde wsparcie jest mile widziane)
+pl.InstallingCable=Instalowanie VB-CABLE. Wybierz Tak, jeśli Windows poprosi o zgodę...
+nl.InstallCable=VB-CABLE installeren, de virtuele microfoon voor andere apps (van VB-Audio, www.vb-cable.com; donationware, elke bijdrage is welkom)
+nl.InstallingCable=VB-CABLE wordt geïnstalleerd. Kies Ja als Windows om toestemming vraagt...
+ru.InstallCable=Установить VB-CABLE, виртуальный микрофон для других программ (автор: VB-Audio, www.vb-cable.com; donationware, любая поддержка приветствуется)
+ru.InstallingCable=Установка VB-CABLE. Выберите «Да», если Windows запросит разрешение...
 en.StillOpen=JeaxMic is still open. Save or discard your recording, quit JeaxMic and try again.
 tr.StillOpen=JeaxMic hâlâ açık. Kaydını sakla ya da sil, JeaxMic'ten çık ve yeniden dene.
 de.StillOpen=JeaxMic ist noch geöffnet. Speichere oder verwirf deine Aufnahme, beende JeaxMic und versuche es erneut.
@@ -77,11 +98,17 @@ ru.StillOpen=JeaxMic ещё открыт. Сохраните или удалит
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"
+Name: "vbcable"; Description: "{cm:InstallCable}"; Check: CableMissing
 
 [Files]
 Source: "..\target\release\jeaxmic.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "..\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
+
+; The whole package unchanged: VB-Audio allows bundling and silent setup on that
+; condition (https://vb-audio.com/Services/licensing.htm), with its origin named.
+Source: "..\target\vbcable\*"; Excludes: "VBCABLE_Setup_x64.exe"; DestDir: "{tmp}\vbcable"; Flags: deleteafterinstall; Tasks: vbcable
+Source: "..\target\vbcable\VBCABLE_Setup_x64.exe"; DestDir: "{tmp}\vbcable"; Flags: deleteafterinstall; Tasks: vbcable; AfterInstall: InstallCable
 
 [Icons]
 Name: "{autoprograms}\JeaxMic"; Filename: "{app}\jeaxmic.exe"
@@ -96,10 +123,31 @@ Filename: "https://vb-audio.com/Cable/"; Description: "{cm:GetCable}"; Flags: po
 Filename: "{app}\jeaxmic.exe"; Description: "{cm:LaunchProgram,JeaxMic}"; Flags: postinstall nowait skipifsilent
 
 [Code]
+var
+  CableInstalled: Boolean;
+
 function CableMissing: Boolean;
 begin
-  Result := not FileExists(ExpandConstant('{commonpf64}\VB\CABLE\VBCABLE_ControlPanel.exe'))
-    and not FileExists(ExpandConstant('{commonpf32}\VB\CABLE\VBCABLE_ControlPanel.exe'));
+  Result := not RegKeyExists(HKLM64, 'SYSTEM\CurrentControlSet\Services\VBAudioVACMME');
+end;
+
+{ Without it the finish page offers VB-CABLE's website instead. }
+procedure InstallCable;
+var
+  Code: Integer;
+begin
+  WizardForm.StatusLabel.Caption := CustomMessage('InstallingCable');
+  { -i installs, -h hides its window. }
+  if not ShellExec('runas', ExpandConstant('{tmp}\vbcable\VBCABLE_Setup_x64.exe'), '-i -h', '',
+    SW_HIDE, ewWaitUntilTerminated, Code) then
+    Log('VB-CABLE did not start: ' + SysErrorMessage(Code));
+  CableInstalled := not CableMissing;
+end;
+
+{ VB-Audio asks for a restart to complete the driver. }
+function NeedRestart: Boolean;
+begin
+  Result := CableInstalled;
 end;
 
 { Quits a running JeaxMic the way its own menu does. Ending it by force would

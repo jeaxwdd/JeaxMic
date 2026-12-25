@@ -38,13 +38,13 @@ cd jeaxmic
 cargo run --release
 ```
 
-The binary is `target\release\jeaxmic.exe`. To build the setup file, install [Inno Setup](https://jrsoftware.org/isinfo.php) 6.7 or later and run `python scripts/build_setup.py`; it lands in `target\setup\`. No administrator access needed; VB-Cable's driver install may require it.
+The binary is `target\release\jeaxmic.exe`. To build the setup file, install [Inno Setup](https://jrsoftware.org/isinfo.php) 6.7 or later and run `python scripts/build_setup.py`; it lands in `target\setup\`. The script downloads VB-Audio's VB-CABLE package, checks its hash and puts it unchanged into the setup. The setup needs administrator approval only to install that driver.
 
 ## Discord setup
 
 The **Get set up** checklist at the top of the **Voice** page walks through these steps and ticks each one off; hide it once you're done.
 
-1. Run JeaxMic. If VB-Cable isn't installed, click **Get VB-Cable**, run its setup as administrator, and JeaxMic switches to it on its own once it appears.
+1. Run JeaxMic. The setup file installs VB-Cable when it is missing; restart the PC afterwards. If it is still missing, click **Get VB-Cable**, run its setup as administrator, and JeaxMic switches to it on its own once it appears.
 2. Select your physical microphone.
 3. JeaxMic sends your voice to **JeaxMic Cable (VB-Audio Virtual Cable)** automatically on every launch. It never defaults to your speakers, which would play your mic back out loud. Automatic microphone selection skips **JeaxMic** to avoid feeding the processed audio back into itself.
 4. While it runs, JeaxMic also names the cable's microphone **JeaxMic** and makes it your Windows default microphone, so Discord's **Input Device** can stay on **Default**. Your previous default comes back when processing stops or JeaxMic closes; after a crash, JeaxMic restores it when processing next stops. Untick **Make JeaxMic my Windows default mic while running** to set Discord's input to **JeaxMic** by hand instead.

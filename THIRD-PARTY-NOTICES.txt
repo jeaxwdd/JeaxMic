@@ -25,6 +25,14 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
+VB-CABLE (donationware, only in the setup file)
+================================================================================
+The setup file carries VB-Audio's VB-CABLE package unchanged and installs it
+when it is missing. Copyright V. Burel, VB-Audio. Origin: www.vb-cable.com
+VB-CABLE is a donationware, all participations are welcome.
+Terms: https://vb-audio.com/Services/licensing.htm
+
+================================================================================
 RNNoise (BSD-3-Clause)
 ================================================================================
 Copyright (c) 2007-2017, 2024 Jean-Marc Valin

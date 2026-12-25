@@ -11,11 +11,15 @@ import re
 import shutil
 import subprocess
 import sys
+import urllib.request
+import zipfile
 from pathlib import Path
 
 from verify_release import updater_key
 
 ROOT = Path(__file__).resolve().parent.parent
+CABLE = "https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip"
+CABLE_SHA256 = "bc44e8974191a5a2427d6c979e2dab08dbb09925f3f435dfa2f0ba3e45b6eb90"
 
 
 def compiler():
@@ -27,6 +31,22 @@ def compiler():
     if not found:
         raise SystemExit("Install Inno Setup first: winget install JRSoftware.InnoSetup")
     return found
+
+
+def fetch_cable():
+    """VB-Audio's own driver package, exactly the one that was reviewed."""
+    pack = ROOT / "target/vbcable.zip"
+    if not pack.is_file():
+        pack.parent.mkdir(exist_ok=True)
+        with urllib.request.urlopen(CABLE, timeout=60) as reply:
+            pack.write_bytes(reply.read())
+    if hashlib.sha256(pack.read_bytes()).hexdigest() != CABLE_SHA256:
+        pack.unlink()
+        raise SystemExit("VB-CABLE's package changed. Review it, then update its hash.")
+    folder = ROOT / "target/vbcable"
+    shutil.rmtree(folder, ignore_errors=True)
+    with zipfile.ZipFile(pack) as archive:
+        archive.extractall(folder)
 
 
 def sign(built, package):
@@ -45,6 +65,7 @@ def sign(built, package):
 def main():
     version = re.search(r'^version = "(.+?)"', (ROOT / "Cargo.toml").read_text("utf-8"), re.M)[1]
     subprocess.run(["cargo", "build", "--locked", "--release"], cwd=ROOT, check=True)
+    fetch_cable()
     subprocess.run(
         [compiler(), "/Qp", f"/DVersion={version}", str(ROOT / "installer/jeaxmic.iss")], check=True
     )

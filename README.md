@@ -29,8 +29,8 @@ Everything runs on your own PC. No account, no cloud.
 
 ## Get started
 
-1. Download and run [JeaxMic-Setup.exe](https://github.com/jeaxwdd/JeaxMic/releases/latest/download/JeaxMic-Setup.exe). It asks for your language first and needs no administrator rights. The file is not code-signed, so SmartScreen may appear: choose **More info → Run anyway**.
-2. If the setup offers it, install [VB-CABLE](https://vb-audio.com/Cable/), the free driver that carries the sound to other apps, and restart the PC.
+1. Download and run [JeaxMic-Setup.exe](https://github.com/jeaxwdd/JeaxMic/releases/latest/download/JeaxMic-Setup.exe). It asks for your language first. The file is not code-signed, so SmartScreen may appear: choose **More info → Run anyway**.
+2. If your PC does not have [VB-CABLE](https://www.vb-cable.com), the setup installs it too. Choose **Yes** when Windows asks, then restart the PC. VB-CABLE is VB-Audio's virtual microphone driver, which carries the sound to other apps. It is donationware, all participations are welcome.
 3. Open JeaxMic, choose your microphone and press **Start**.
 4. In Discord, choose **JeaxMic** as the input device. Turn off **Noise Suppression (Krisp)** and **Automatic Gain Control**, because cleaning a voice twice makes it sound robotic.
 
