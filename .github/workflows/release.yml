@@ -1,0 +1,178 @@
+name: Release
+
+# Releases are built and signed with scripts/build_setup.py. This workflow is
+# for a release that also has a Linux package: run it on the version's tag.
+# It needs the JEAXMIC_SIGNING_KEY secret.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  require-ci:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require Windows and Linux CI for this exact revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for attempt in {1..60}; do
+            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&per_page=100" --jq '.workflow_runs | max_by(.id) | .id // empty')
+            if [[ -n "$run" ]]; then
+              jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?filter=latest&per_page=100")
+              result=$(jq -r --arg sha "$GITHUB_SHA" '
+                [.jobs[] | select(.head_sha == $sha and (.name == "check" or .name == "linux"))] |
+                if any(.[]; .status == "completed" and .conclusion != "success") then "failed"
+                elif (map(.name) | sort) == ["check", "linux"] and all(.[]; .conclusion == "success") then "passed"
+                else "waiting" end' <<< "$jobs")
+              echo "CI run $run on $GITHUB_SHA is $result"
+              case "$result" in
+                passed) exit 0 ;;
+                failed) exit 1 ;;
+              esac
+            elif (( attempt >= 5 )); then
+              echo "No CI run for $GITHUB_SHA" >&2
+              exit 1
+            fi
+            sleep 30
+          done
+          echo "Timed out waiting for both CI jobs" >&2
+          exit 1
+
+  windows-package:
+    needs: require-ci
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      # Restore the release-profile cache CI keeps on main (see ci.yml);
+      # a cache saved here would only be visible to this tag.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release
+          save-if: false
+      - name: Verify release version
+        shell: pwsh
+        run: |
+          $package = (cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json).packages | Where-Object name -eq 'jeaxmic'
+          if ($env:GITHUB_REF_NAME -ne "v$($package.version)") { throw "Release tag does not match Cargo.toml" }
+      - name: Put clang on PATH
+        shell: pwsh
+        run: |
+          "C:\Program Files\LLVM\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+      - run: cargo build --locked --release
+      # The in-app updater looks for exactly these asset names (src/update.rs).
+      - name: Name the binary after the tag
+        shell: pwsh
+        run: |
+          $asset = "jeaxmic-$env:GITHUB_REF_NAME-windows-x64.exe"
+          Copy-Item target\release\jeaxmic.exe $asset
+          $hash = (Get-FileHash $asset -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $asset" | Set-Content "$asset.sha256" -Encoding ascii
+      # The updater refuses releases without a valid signature by this key
+      # (public half in src/update.rs), so a missing secret fails the release.
+      - name: Sign the binary for the in-app updater
+        shell: pwsh
+        env:
+          JEAXMIC_SIGNING_KEY: ${{ secrets.JEAXMIC_SIGNING_KEY }}
+        run: |
+          python -m pip install --quiet cryptography
+          python scripts/sign_release.py "jeaxmic-$env:GITHUB_REF_NAME-windows-x64.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-package
+          path: jeaxmic-${{ github.ref_name }}-windows-x64.exe*
+          if-no-files-found: error
+          overwrite: true
+
+  linux-package:
+    needs: require-ci
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-linux
+          save-if: false
+      - name: Verify release version
+        run: |
+          package=$(cargo metadata --locked --no-deps --format-version 1 | python3 -c \
+            "import json, sys; print(next(p['version'] for p in json.load(sys.stdin)['packages'] if p['name'] == 'jeaxmic'))")
+          if [ "$GITHUB_REF_NAME" != "v$package" ]; then
+            echo "Release tag does not match Cargo.toml" >&2
+            exit 1
+          fi
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang pkg-config libasound2-dev libdbus-1-dev libxdo-dev libx11-dev \
+            libxkbcommon-dev libwayland-dev libgl1-mesa-dev libssl-dev
+      - run: cargo build --locked --release
+      - name: Package the Linux build
+        run: |
+          name="jeaxmic-${GITHUB_REF_NAME}-linux-x86_64"
+          mkdir "$name"
+          cp target/release/jeaxmic "$name/"
+          cp README.md LICENSE THIRD-PARTY-NOTICES.txt "$name/"
+          tar -czf "$name.tar.gz" "$name"
+          sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
+      # The updater refuses a Linux archive without this signature (public
+      # half in src/update.rs), so a missing secret fails the release.
+      - name: Sign the archive for the in-app updater
+        env:
+          JEAXMIC_SIGNING_KEY: ${{ secrets.JEAXMIC_SIGNING_KEY }}
+        run: |
+          python3 -m pip install --quiet cryptography
+          python3 scripts/sign_release.py "jeaxmic-${GITHUB_REF_NAME}-linux-x86_64.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-package
+          path: jeaxmic-${{ github.ref_name }}-linux-x86_64.tar.gz*
+          if-no-files-found: error
+          overwrite: true
+
+  publish:
+    needs: [windows-package, linux-package]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: "*-package"
+          merge-multiple: true
+          path: packages
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify complete signed packages against the updater key
+        run: |
+          python3 -m pip install --quiet cryptography
+          python3 scripts/verify_release.py packages "$GITHUB_REF_NAME"
+      - name: Stage, verify and publish the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          if state=$(gh release view "$tag" --json isDraft --jq .isDraft); then
+            [[ "$state" == true ]] || { echo "Release is already public" >&2; exit 1; }
+          else
+            gh release create "$tag" --verify-tag --draft --title "$tag" --notes-file "docs/releases/$tag.md"
+          fi
+          gh release upload "$tag" packages/* --clobber
+          gh release download "$tag" --dir staged
+          python3 scripts/verify_release.py staged "$tag"
+          gh release edit "$tag" --draft=false

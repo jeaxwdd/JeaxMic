@@ -1,0 +1,18 @@
+# Rust
+/target/
+
+# Release files (scripts/build_setup.py)
+/dist/
+
+# Local config
+settings.json
+
+# Legacy Python stack (removed; kept here so leftovers stay out of git)
+/.venv/
+__pycache__/
+*.py[cod]
+
+# Downloaded test fixtures
+*.raw
+*.tar.gz
+weights.rnn
