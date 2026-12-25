@@ -11,31 +11,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 NAMES = ("license", "licence", "copying", "notice", "unlicense")
 
-ORIGIN = """JeaxMic is built on parts that belong to others. Their licenses below apply to
-those parts. The JeaxMic license (LICENSE) applies to everything else.
-
-================================================================================
-Base source code (MIT)
-================================================================================
-"""
-MIT = """Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-"""
 
 
 def allowed(expression):
@@ -81,8 +56,12 @@ def license_texts(package):
 
 def main():
     assert allowed("MIT OR GPL-3.0") and not allowed("GPL-3.0-only")
-    out = [ORIGIN + "Copyright (c) 2026 Devan Metz\n\n" + MIT]
     rule = "=" * 80
+    # The introduction and the base code's MIT notice stay as the file has them:
+    # that license lets JeaxMic be closed only while its notice is kept.
+    kept = (ROOT / "THIRD-PARTY-NOTICES.txt").read_text("utf-8").split(f"{rule}\nRNNoise")[0]
+    assert "Base source code (MIT)" in kept and "Permission is hereby granted" in kept
+    out = [kept.rstrip() + "\n"]
     rnnoise = (ROOT / "vendor/rnnoise/COPYING").read_text("utf-8").strip()
     out.append(f"{rule}\nRNNoise (BSD-3-Clause)\n{rule}\n{rnnoise}\n")
     texts, bare = {}, []
