@@ -317,6 +317,8 @@ pub struct App {
     quitting: bool,
     /// A quit request would discard an active recording or unsaved take.
     confirm_quit: bool,
+    /// Asking whether to hide the speech model suggestion.
+    confirm_hide_model: bool,
     /// New releases: checked daily, installed when the user asks.
     updater: Updater,
     /// When this launch started, if it is a freshly installed update.
@@ -523,6 +525,7 @@ impl App {
             hidden: false,
             quitting: false,
             confirm_quit: false,
+            confirm_hide_model: false,
             updater: Updater::new(false, || {}),
             updated_at: None,
             manual_update_check: false,

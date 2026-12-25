@@ -8,7 +8,7 @@
 
 Everything runs on your own PC. No account, no cloud.
 
-[**Download for Windows**](https://github.com/jeaxwdd/JeaxMic/releases/latest/download/JeaxMic-Setup.exe) · [Website](https://jeaxtech.org/apps/jeaxmic) · [User guide](docs/guide.md) · [What's new](docs/releases/v1.0.1.md)
+[**Download for Windows**](https://github.com/jeaxwdd/JeaxMic/releases/latest/download/JeaxMic-Setup.exe) · [Website](https://jeaxtech.org/apps/jeaxmic) · [User guide](docs/guide.md) · [What's new](docs/releases/v1.0.2.md)
 
 ![JeaxMic running: live levels, the soundboard, a recording and dictation](docs/media/demo.gif)
 

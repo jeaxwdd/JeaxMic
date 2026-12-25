@@ -117,6 +117,18 @@ impl App {
                     widgets::set_motion(ui.ctx(), self.settings.animations);
                     self.touch();
                 }
+                let suggest = widgets::switch(
+                    ui,
+                    &mut self.settings.suggest_model,
+                    tr("Suggest the language model"),
+                )
+                .on_hover_text(tr(
+                    "Shows it on the Voice page until a model for all languages is downloaded",
+                ));
+                widgets::scroll_on_focus(&suggest);
+                if suggest.changed() {
+                    self.touch();
+                }
             },
         );
         let after = (
@@ -869,6 +881,12 @@ impl App {
         {
             return;
         }
+        ui.add_space(4.0);
+        self.best_model_button(ui);
+        ui.add_space(4.0);
+    }
+
+    pub(super) fn best_model_button(&mut self, ui: &mut egui::Ui) {
         let best = SpeechModel::BEST_ANY_LANGUAGE;
         let ready = best.is_downloaded();
         let text = tr(if ready {
@@ -876,7 +894,6 @@ impl App {
         } else {
             "Get the best model for your language · 967 MB"
         });
-        ui.add_space(4.0);
         let text = RichText::new(text)
             .font(widgets::heading(ui, 14.0))
             .color(egui::Color32::from_gray(15));
@@ -898,7 +915,6 @@ impl App {
             }
             ui.ctx().request_repaint();
         }
-        ui.add_space(4.0);
     }
 
     /// Download progress, or the button to download or remove the model.

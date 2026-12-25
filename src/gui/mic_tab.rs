@@ -10,7 +10,7 @@ use eframe::egui::{self, ComboBox, RichText};
 #[cfg(windows)]
 use super::routes::VB_CABLE_URL;
 use super::routes::cable_input;
-use super::{ACCENT, AMBER, App, GREEN, ICE, MUTED};
+use super::{ACCENT, AMBER, App, GREEN, ICE, MUTED, RED};
 use crate::config;
 use crate::denoise::ModelState;
 use crate::engine::Engine;
@@ -79,6 +79,7 @@ pub(super) enum Step {
 
 impl App {
     pub(super) fn draw_mic_tab(&mut self, ui: &mut egui::Ui) {
+        self.draw_model_suggestion(ui);
         let devices = (ui.available_width() * 0.36).clamp(300., 380.);
         widgets::workspace(ui, self, devices, true, Self::draw_devices, |app, ui| {
             app.draw_voice_rows(ui);
@@ -87,6 +88,85 @@ impl App {
             ui.scope_builder(effects, |ui| app.draw_effects(ui));
         });
         self.draw_ai_voice(ui);
+    }
+
+    /// Dictation knows only English until a bigger model is there. Say so where
+    /// everyone looks, since many people never open the Dictation page.
+    fn draw_model_suggestion(&mut self, ui: &mut egui::Ui) {
+        use crate::dictation::SpeechModel;
+        let any_language = |m: &SpeechModel| m.multilingual() && m.is_downloaded();
+        if !self.settings.suggest_model || SpeechModel::ALL.iter().any(any_language) {
+            self.confirm_hide_model = false;
+            return;
+        }
+        let accent = widgets::text_color(ui, ACCENT);
+        egui::Frame::new()
+            .fill(ACCENT.gamma_multiply(0.12))
+            .stroke(egui::Stroke::new(1.5, accent))
+            .corner_radius(22)
+            .inner_margin(egui::Margin::symmetric(18, 14))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal_wrapped(|ui| {
+                    let title = RichText::new(tr("Not speaking English? Download this model"));
+                    ui.label(title.font(widgets::heading(ui, 17.0)));
+                    widgets::badge(ui, "Recommended", ACCENT);
+                });
+                ui.label(tr(
+                    "Dictation turns your speech into text. It needs this model to understand languages other than English. Noise removal works in every language without it.",
+                ));
+                ui.add_space(6.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().button_padding.x = 14.0;
+                    if let Some((_, done, total)) = self.dictation.download_progress() {
+                        let cancelling = self.dictation.download_cancelling();
+                        ui.add(
+                            egui::ProgressBar::new(done as f32 / total.max(1) as f32)
+                                .desired_width(220.0)
+                                .text(format!("{} MB", done / 1_000_000)),
+                        );
+                        let cancel = egui::Button::new(tr("Cancel download"));
+                        if ui.add_enabled(!cancelling, cancel).clicked() {
+                            self.dictation.cancel_download();
+                        }
+                        return;
+                    }
+                    self.best_model_button(ui);
+                    let hide = ui.button(tr("Hide this"));
+                    widgets::scroll_on_focus(&hide);
+                    if hide.clicked() {
+                        self.confirm_hide_model = true;
+                    }
+                    if self.dictation_status.1 == RED {
+                        let color = widgets::text_color(ui, RED);
+                        ui.colored_label(color, tr(&self.dictation_status.0));
+                    }
+                });
+            });
+        ui.add_space(12.0);
+        if !self.confirm_hide_model {
+            return;
+        }
+        let dialog = egui::Modal::new(egui::Id::new("hide-model")).show(ui.ctx(), |ui| {
+            ui.set_width(340.0);
+            ui.heading(tr("Hide this suggestion?"));
+            ui.label(tr("You can turn it on again later in Settings."));
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().button_padding = egui::vec2(14.0, 6.0);
+                if ui.button(tr("Yes, hide it")).clicked() {
+                    self.settings.suggest_model = false;
+                    self.confirm_hide_model = false;
+                    self.touch();
+                }
+                if ui.button(tr("Keep it")).clicked() {
+                    self.confirm_hide_model = false;
+                }
+            });
+        });
+        if dialog.should_close() {
+            self.confirm_hide_model = false;
+        }
     }
 
     fn visible_voices(&self) -> impl Iterator<Item = &crate::rvc::Model> {
