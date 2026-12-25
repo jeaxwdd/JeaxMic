@@ -1,10 +1,9 @@
 //! The strip: JeaxMic collapsed to a thin always-on-top bar for everyday
 //! use. The microphone shows processed mic activity (green while your voice goes
-//! out, red when muted; click it to mute), then your starred pads, the
-//! preset (click for the next one) and a button to expand back to the full
-//! window. Buttons are as wide as their names, and pads come first: when the
-//! strip is too narrow, the preset goes first and the pads scroll. Drag the
-//! dots beside the microphone to move the strip, or its right edge to resize.
+//! out, red when muted; click it to mute), then your starred pads, then buttons
+//! to start or stop JeaxMic, open the full window and close the strip for good.
+//! Pads are as wide as their names and scroll when the strip is too narrow.
+//! Drag the bars beside the microphone to move it, or its right edge to resize.
 
 use crate::i18n::tr;
 use eframe::egui::{
@@ -22,9 +21,15 @@ pub(super) const DEFAULT_WIDTH: f32 = 200.0;
 /// Just the microphone.
 const MIN_WIDTH: f32 = HEIGHT;
 const MAX_WIDTH: f32 = 1200.0;
-/// The expand button, and the narrowest strip that has room for it.
-const EXPAND_WIDTH: f32 = 26.0;
-const EXPAND_MIN_WIDTH: f32 = HEIGHT + EXPAND_WIDTH + 10.0;
+/// Each window control: start or stop, open, close.
+const CONTROL_WIDTH: f32 = 24.0;
+const CONTROLS_WIDTH: f32 = 3.0 * CONTROL_WIDTH + 4.0;
+/// The narrowest strip with all three. Pads keep some room of their own; below
+/// this only the open button stays, and then just the microphone.
+fn controls_min_width(pads: bool) -> f32 {
+    HEIGHT + CONTROLS_WIDTH + 10.0 + if pads { MOVE_WIDTH + GAP + 40.0 } else { 0.0 }
+}
+const OPEN_MIN_WIDTH: f32 = HEIGHT + CONTROL_WIDTH + 10.0;
 const GAP: f32 = 5.0;
 /// Space either side of a button's text.
 const BUTTON_PADDING: f32 = 11.0;
@@ -58,10 +63,15 @@ pub(super) enum Meter {
     Live(f32),
 }
 
+impl Meter {
+    pub(super) fn speaking(self) -> bool {
+        matches!(self, Meter::Live(db) if db > SPEAKING_DB)
+    }
+}
+
 /// What the strip shows besides the microphone.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Strip {
-    pub preset: String,
     pub pads: Vec<StripPad>,
 }
 
@@ -98,16 +108,11 @@ impl StripPad {
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Action {
     ToggleMute,
+    ToggleRunning,
     Expand,
-    NextPreset,
+    Close,
     PlayPad(usize),
     RevealPad(usize),
-}
-
-/// Put the preset after the pads only when every button fits.
-fn preset_position(left: f32, right: f32, pads: &[f32], preset: f32) -> Option<f32> {
-    let x = left + pads.iter().map(|width| width + GAP).sum::<f32>();
-    (x + preset <= right).then_some(x)
 }
 
 /// How wide a button for `text` is.
@@ -115,11 +120,10 @@ fn button_width(text_width: f32) -> f32 {
     text_width + 2.0 * BUTTON_PADDING
 }
 
-/// A strip just wide enough for the microphone, every button and expand.
-fn fitting_width(pads: &[f32], preset: f32) -> f32 {
-    let buttons: f32 = pads.iter().map(|w| w + GAP).sum::<f32>() + preset;
-    (HEIGHT + MOVE_WIDTH + GAP + buttons + GAP + EXPAND_WIDTH + GRIP + 6.0)
-        .clamp(MIN_WIDTH, MAX_WIDTH)
+/// A strip just wide enough for the microphone, every pad and the controls.
+fn fitting_width(pads: &[f32]) -> f32 {
+    let pads: f32 = pads.iter().map(|w| w + GAP).sum();
+    (HEIGHT + MOVE_WIDTH + GAP + pads + CONTROLS_WIDTH + GRIP + 2.0).clamp(MIN_WIDTH, MAX_WIDTH)
 }
 
 /// Puts the strip where the user left it, once. Re-sending the
@@ -175,43 +179,8 @@ impl App {
         }
     }
 
-    /// The current preset's name, or "Custom".
-    pub(super) fn preset_name(&self) -> String {
-        let current = self.settings.processing();
-        config::builtin_presets()
-            .iter()
-            .chain(&self.settings.presets)
-            .find(|p| p.processing == current)
-            .map_or_else(|| tr("Custom"), |p| tr(&p.name))
-    }
-
-    /// Switch to the next preset (built-in, then saved), wrapping around.
-    pub(super) fn next_preset(&mut self) {
-        let builtins = config::builtin_presets();
-        let total = builtins.len() + self.settings.presets.len();
-        if total == 0 {
-            return;
-        }
-        let current = self.settings.processing();
-        let next = builtins
-            .iter()
-            .chain(&self.settings.presets)
-            .position(|p| p.processing == current)
-            .map_or(0, |i| (i + 1) % total);
-        let processing = builtins
-            .iter()
-            .chain(&self.settings.presets)
-            .nth(next)
-            .map(|p| p.processing.clone());
-        if let Some(processing) = processing {
-            self.settings.apply_processing(&processing);
-            self.apply_live();
-        }
-    }
-
     pub(super) fn strip_contents(&self) -> Strip {
         Strip {
-            preset: self.preset_name(),
             pads: self
                 .settings
                 .sounds
@@ -240,6 +209,21 @@ impl App {
         (self.settings.collapsed || self.settings.always_show_strip) && !self.strip_suppressed
     }
 
+    /// Close the strip for good: it returns only when asked for, by a switch in
+    /// Settings or by collapsing to it from the menu.
+    fn close_strip(&mut self, ctx: &egui::Context) {
+        self.settings.always_show_strip = false;
+        self.settings.minimize_to_strip = false;
+        if self.settings.collapsed {
+            self.settings.collapsed = false;
+            // Without a tray icon nothing else could bring JeaxMic back.
+            if self.tray.is_none() {
+                self.run_command(ctx, Command::Show);
+            }
+        }
+        self.touch();
+    }
+
     /// Show the strip while collapsed or always shown. Called every tick, so it
     /// keeps working with the main window hidden.
     pub(super) fn show_overlay(&mut self, ctx: &egui::Context) {
@@ -248,16 +232,20 @@ impl App {
             return;
         }
         let strip = self.strip_contents();
-        if !self.overlay_placement.placed {
-            // Sized to fit what it shows, unless resized by hand.
-            let width = self.settings.strip_width.unwrap_or_else(|| {
-                let measure = |text: &str| button_width(text_width(ctx, text));
-                let pads: Vec<f32> = strip.pads.iter().map(|pad| measure(&pad.label())).collect();
-                fitting_width(&pads, measure(&truncate(&strip.preset, MAX_NAME)))
-            });
-            self.overlay_spawn_width = width.clamp(MIN_WIDTH, MAX_WIDTH);
+        // Sized to fit what it shows, unless resized by hand.
+        let width = self.settings.strip_width.unwrap_or_else(|| {
+            let measure = |pad: &StripPad| button_width(text_width(ctx, &pad.label()));
+            fitting_width(&strip.pads.iter().map(measure).collect::<Vec<_>>())
+        });
+        let width = width.clamp(MIN_WIDTH, MAX_WIDTH);
+        if !self.overlay_placement.placed || self.settings.strip_width.is_none() {
+            if width != self.overlay_spawn_width {
+                // The resize lands a few frames later; it is not one by hand.
+                self.overlay_placement.frames = 0;
+            }
+            self.overlay_spawn_width = width;
         }
-        // Constant while shown: egui turns any change into a resize or move.
+        // Steady while shown: egui turns any change into a resize or move.
         let builder = ViewportBuilder::default()
             .with_title(STRIP_TITLE)
             .with_inner_size([self.overlay_spawn_width, HEIGHT])
@@ -318,7 +306,8 @@ impl App {
             match action {
                 Action::ToggleMute => self.run_command(ctx, Command::ToggleMute),
                 Action::Expand => self.set_collapsed(ctx, false),
-                Action::NextPreset => self.next_preset(),
+                Action::ToggleRunning => self.run_command(ctx, Command::ToggleRunning),
+                Action::Close => self.close_strip(ctx),
                 Action::PlayPad(index) => self.toggle_clip(index, ctx),
                 Action::RevealPad(index) => self.reveal_pad(index, ctx),
             }
@@ -489,7 +478,12 @@ fn draw_with_pointer(
     mic.widget_info(|| {
         egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), tr(mic_name))
     });
-    hover_details(ui, &mic, format!("{mic_name}\nDrag to move the strip"));
+    let state = if muted {
+        "Your microphone is muted. Click to unmute."
+    } else {
+        "Click to mute your microphone"
+    };
+    hover_details(ui, &mic, format!("{state}\nDrag to move the strip"));
     if mic.clicked() {
         actions.push(Action::ToggleMute);
     }
@@ -529,14 +523,20 @@ fn draw_with_pointer(
     focus_outline(ui, &mic);
 
     let mut right = rect.right() - GRIP;
-    let expand = (rect.width() >= EXPAND_MIN_WIDTH).then(|| {
+    let all_controls = rect.width() >= controls_min_width(!strip.pads.is_empty());
+    let controls = (rect.width() >= OPEN_MIN_WIDTH).then(|| {
+        let width = if all_controls {
+            CONTROLS_WIDTH
+        } else {
+            CONTROL_WIDTH
+        };
         Rect::from_center_size(
-            Pos2::new(right - EXPAND_WIDTH / 2.0 - 2.0, rect.center().y),
-            Vec2::new(EXPAND_WIDTH, BUTTON_HEIGHT),
+            Pos2::new(right - width / 2.0, rect.center().y),
+            Vec2::new(width, BUTTON_HEIGHT),
         )
     });
-    if let Some(expand) = expand {
-        right = expand.left() - GAP;
+    if let Some(controls) = controls {
+        right = controls.left() - GAP;
     }
 
     // Leave the original mic-only width usable. At that size the microphone
@@ -571,9 +571,8 @@ fn draw_with_pointer(
     left += GAP;
 
     // Pads first, as wide as their names; scroll them when they don't fit.
-    // The microphone, expand button and resize edge stay outside the scroll area.
+    // The microphone, window controls and resize edge stay outside the scroll area.
     let names: Vec<String> = strip.pads.iter().map(StripPad::label).collect();
-    let preset_name = truncate(&strip.preset, MAX_NAME);
     let measure = |text: &str| {
         button_width(
             ui.painter()
@@ -584,8 +583,6 @@ fn draw_with_pointer(
     };
     let pads_width = (right - left).max(0.0);
     let widths: Vec<f32> = names.iter().map(|n| measure(n).min(pads_width)).collect();
-    let preset_width = measure(&preset_name);
-    let preset_x = preset_position(left, right, &widths, preset_width);
     let content_width = widths.iter().sum::<f32>() + GAP * widths.len().saturating_sub(1) as f32;
     let overflowing = content_width > right - left;
     let button_rect = |x: f32, width: f32| {
@@ -630,67 +627,75 @@ fn draw_with_pointer(
             },
         );
     }
-    if let Some(x) = preset_x {
-        let label = egui::RichText::new(tr(&preset_name))
-            .font(label_font())
-            .color(visuals.text_color());
-        let preset = ui
-            .scope_builder(egui::UiBuilder::new().id(ui.id().with("preset")), |ui| {
-                ui.put(
-                    button_rect(x, preset_width),
-                    egui::Button::new(label).corner_radius(BUTTON_HEIGHT * 0.5),
-                )
-            })
-            .inner;
-        preset.widget_info(|| {
-            egui::WidgetInfo::labeled(
-                egui::WidgetType::Button,
-                ui.is_enabled(),
-                tr(format!("Next preset: {}", strip.preset)),
+    if let Some(controls) = controls {
+        let place = |i: usize| {
+            Rect::from_min_size(
+                controls.min + Vec2::new(i as f32 * (CONTROL_WIDTH + 2.0), 0.0),
+                Vec2::new(CONTROL_WIDTH, BUTTON_HEIGHT),
             )
-        });
-        hover_details(
-            ui,
-            &preset,
-            format!("{}\nClick for the next preset", strip.preset),
-        );
-        focus_outline(ui, &preset);
-        if preset.clicked() {
-            actions.push(Action::NextPreset);
+        };
+        if all_controls {
+            let stopped = matches!(meter, Meter::Stopped { .. });
+            let (name, hint) = if stopped {
+                ("Start JeaxMic", "Start JeaxMic")
+            } else {
+                (
+                    "Stop JeaxMic",
+                    "Stop JeaxMic\nNo sound goes out until you start it again",
+                )
+            };
+            let (power, ink) = control(ui, "power", place(0), name, hint);
+            let c = power.rect.center();
+            if stopped {
+                let points = [(-3.5, -5.0), (5.0, 0.0), (-3.5, 5.0)];
+                ui.painter().add(egui::Shape::convex_polygon(
+                    points.map(|(x, y)| c + Vec2::new(x, y)).to_vec(),
+                    crate::widgets::text_color(ui, ACCENT),
+                    Stroke::NONE,
+                ));
+            } else {
+                let square = Rect::from_center_size(c, Vec2::splat(9.0));
+                ui.painter().rect_filled(square, 2.0, ink);
+            }
+            if power.clicked() {
+                actions.push(Action::ToggleRunning);
+            }
         }
-    }
-    if let Some(expand) = expand {
-        let open = ui
-            .scope_builder(egui::UiBuilder::new().id(ui.id().with("expand")), |ui| {
-                ui.put(
-                    expand,
-                    egui::Button::new("").corner_radius(BUTTON_HEIGHT * 0.5),
-                )
-            })
-            .inner;
-        open.widget_info(|| {
-            egui::WidgetInfo::labeled(
-                egui::WidgetType::Button,
-                ui.is_enabled(),
-                tr("Open the full window"),
-            )
-        });
+
+        let name = "Open the full window";
+        let (open, ink) = control(ui, "expand", place(usize::from(all_controls)), name, name);
         // Two arrows pointing apart: the strip grows into the window.
-        let ink = ui.style().interact(&open).fg_stroke.color;
-        let arrow = Stroke::new(1.7, ink);
+        let line = Stroke::new(1.7, ink);
         for way in [1.0, -1.0] {
-            let at = |x: f32, y: f32| expand.center() + Vec2::new(x, y) * way;
+            let at = |x: f32, y: f32| open.rect.center() + Vec2::new(x, y) * way;
             ui.painter()
-                .line_segment([at(1.2, -1.2), at(5.0, -5.0)], arrow);
+                .line_segment([at(1.2, -1.2), at(5.0, -5.0)], line);
             ui.painter().add(egui::Shape::line(
                 vec![at(1.0, -5.0), at(5.0, -5.0), at(5.0, -1.0)],
-                arrow,
+                line,
             ));
         }
-        focus_outline(ui, &open);
-        hover_details(ui, &open, "Open the full window".into());
         if open.clicked() {
             actions.push(Action::Expand);
+        }
+
+        if all_controls {
+            let (close, ink) = control(
+                ui,
+                "close",
+                place(2),
+                "Close the strip",
+                "Close the strip\nIt stays closed. JeaxMic keeps working. Settings can bring it back.",
+            );
+            for way in [1.0, -1.0] {
+                let arm = Vec2::new(4.2, 4.2 * way);
+                let c = close.rect.center();
+                ui.painter()
+                    .line_segment([c - arm, c + arm], Stroke::new(1.7, ink));
+            }
+            if close.clicked() {
+                actions.push(Action::Close);
+            }
         }
     }
 
@@ -742,6 +747,29 @@ fn draw_with_pointer(
         }
     }
     actions
+}
+
+/// An empty round button on the right of the strip, and the color for its icon.
+fn control(
+    ui: &mut egui::Ui,
+    id: &str,
+    rect: Rect,
+    name: &str,
+    hint: &str,
+) -> (egui::Response, Color32) {
+    let button = egui::Button::new("").corner_radius(BUTTON_HEIGHT * 0.5);
+    let response = ui
+        .scope_builder(egui::UiBuilder::new().id(ui.id().with(id)), |ui| {
+            ui.put(rect, button)
+        })
+        .inner;
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), tr(name))
+    });
+    focus_outline(ui, &response);
+    hover_details(ui, &response, hint.into());
+    let ink = ui.style().interact(&response).fg_stroke.color;
+    (response, ink)
 }
 
 fn focus_outline(ui: &egui::Ui, response: &egui::Response) {
@@ -1033,7 +1061,6 @@ mod tests {
 
     fn strip(names: &[&str]) -> Strip {
         Strip {
-            preset: "Balanced".into(),
             pads: names
                 .iter()
                 .enumerate()
@@ -1104,20 +1131,6 @@ mod tests {
     }
 
     #[test]
-    fn the_preset_only_shows_if_every_pad_fits() {
-        // Room for everything.
-        assert_eq!(
-            preset_position(0.0, 300.0, &[50.0, 60.0], 70.0),
-            Some(110.0 + 2.0 * GAP)
-        );
-        // The preset goes first, whether or not every pad fits.
-        assert_eq!(preset_position(0.0, 140.0, &[50.0, 60.0], 70.0), None);
-        assert_eq!(preset_position(0.0, 80.0, &[50.0, 60.0], 70.0), None);
-        // No pads: just the preset.
-        assert_eq!(preset_position(10.0, 100.0, &[], 70.0), Some(10.0));
-    }
-
-    #[test]
     fn there_is_no_level_meter_or_status_text() {
         for meter in [
             Meter::Stopped { muted: false },
@@ -1173,25 +1186,18 @@ mod tests {
     }
 
     #[test]
-    fn a_narrow_strip_keeps_pads_and_drops_the_preset() {
+    fn a_narrow_strip_shows_the_first_pads() {
         let s = strip(&["horn", "rim", "bruh"]);
         let (texts, _) = run(Meter::Live(-20.0), &s, 600.0, None, false);
-        for label in ["horn", "rim", "bruh", "Balanced"] {
+        for label in ["horn", "rim", "bruh"] {
             assert!(
                 names(&texts).contains(&label),
                 "{label}: {:?}",
                 names(&texts)
             );
         }
-        // Too narrow for everything: the preset goes before any pad...
-        let (texts, _) = run(Meter::Live(-20.0), &s, 220.0, None, false);
-        let shown = names(&texts);
-        assert!(
-            shown.contains(&"horn") && shown.contains(&"rim") && !shown.contains(&"Balanced"),
-            "{shown:?}"
-        );
-        // ...then pads drop from the end.
-        let (texts, _) = run(Meter::Live(-20.0), &s, 130.0, None, false);
+        // Too narrow for all: pads drop from the end.
+        let (texts, _) = run(Meter::Live(-20.0), &s, 190.0, None, false);
         let shown = names(&texts);
         assert!(
             shown.contains(&"horn") && !shown.contains(&"bruh"),
@@ -1200,7 +1206,7 @@ mod tests {
     }
 
     #[test]
-    fn clicks_mute_play_pads_cycle_presets_and_expand() {
+    fn clicks_mute_play_pads_stop_expand_and_close() {
         let s = strip(&["horn", "rim"]);
         let mic = Pos2::new(HEIGHT / 2.0, HEIGHT / 2.0);
         assert_eq!(
@@ -1218,15 +1224,18 @@ mod tests {
             run(Meter::Live(-20.0), &s, 600.0, Some(at("rim")), true).1,
             [Action::PlayPad(1)]
         );
-        assert_eq!(
-            run(Meter::Live(-20.0), &s, 600.0, Some(at("Balanced")), true).1,
-            [Action::NextPreset]
-        );
-        let expand = Pos2::new(600.0 - GRIP - EXPAND_WIDTH / 2.0 - 2.0, HEIGHT / 2.0);
-        assert_eq!(
-            run(Meter::Live(-20.0), &s, 600.0, Some(expand), true).1,
-            [Action::Expand]
-        );
+        for (from_right, action) in [
+            (2.5, Action::ToggleRunning),
+            (1.5, Action::Expand),
+            (0.5, Action::Close),
+        ] {
+            let x = 600.0 - GRIP - from_right * (CONTROL_WIDTH + 1.4);
+            let at = Pos2::new(x, HEIGHT / 2.0);
+            for meter in [Meter::Live(-20.0), Meter::Stopped { muted: false }] {
+                let (_, actions) = run(meter, &s, 600.0, Some(at), true);
+                assert_eq!(actions, std::slice::from_ref(&action));
+            }
+        }
     }
 
     #[test]
@@ -1480,7 +1489,7 @@ mod tests {
                             "resizing restores the first pad"
                         );
                         if width == 600.0 {
-                            for name in ["two", "three", "four", "five", "last", "Balanced"] {
+                            for name in ["two", "three", "four", "five", "last"] {
                                 assert!(
                                     visible_text(&output, name).is_some(),
                                     "{name} fits after expanding"
@@ -1627,10 +1636,14 @@ mod tests {
                             ]
                             .map(str::to_owned),
                         );
-                        if width == 600.0 {
-                            expected.push("Next preset: Balanced".into());
-                        }
-                        expected.push("Open the full window".into());
+                        let power = if matches!(meter, Meter::Stopped { .. }) {
+                            "Start JeaxMic"
+                        } else {
+                            "Stop JeaxMic"
+                        };
+                        expected.extend(
+                            [power, "Open the full window", "Close the strip"].map(str::to_owned),
+                        );
                     }
                     let key = |key, modifiers| {
                         vec![egui::Event::Key {
@@ -1723,7 +1736,7 @@ mod tests {
                                 .contains_rect(rect),
                             "{name} stays visible when focused: {rect:?}"
                         );
-                        if name != "Open the full window" {
+                        {
                             let focus_stroke = ctx
                                 .style_of(if dark {
                                     egui::Theme::Dark
@@ -1746,8 +1759,10 @@ mod tests {
                             Action::ToggleMute
                         } else if name == "Open the full window" {
                             Action::Expand
-                        } else if name.starts_with("Next preset:") {
-                            Action::NextPreset
+                        } else if name.ends_with(" JeaxMic") {
+                            Action::ToggleRunning
+                        } else if name == "Close the strip" {
+                            Action::Close
                         } else {
                             Action::PlayPad(
                                 expected
@@ -2065,7 +2080,7 @@ mod tests {
             let mut actions = Vec::new();
             let output = ctx.run_ui(
                 egui::RawInput {
-                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(240.0, HEIGHT))),
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(280.0, HEIGHT))),
                     time: Some(ctx.cumulative_frame_nr() as f64 * 0.2),
                     events,
                     ..Default::default()
@@ -2720,7 +2735,6 @@ mod tests {
                 "a stationary hover restores the hint after scrolling"
             );
             s.pads.clear();
-            s.preset = "WWWWWWWWWWWWWWWWWWWWWWWW".into();
             for _ in 0..3 {
                 output = render(&s, Vec::new()).0;
             }
@@ -2843,8 +2857,8 @@ mod tests {
                 ("loading", 1.25),
                 ("failed", 1.25),
                 ("microphone", 1.25),
-                ("preset", 1.25),
-                ("expand", 1.25),
+                ("power", 1.25),
+                ("close", 1.25),
             ] {
                 let mut s = strip(&[name]);
                 s.pads[0].paused = state == "paused";
@@ -2853,12 +2867,8 @@ mod tests {
                 let meter = Meter::Stopped { muted: true };
                 let (width, target) = match state {
                     "microphone" => (MIN_WIDTH, "Unmute microphone".to_owned()),
-                    "preset" => {
-                        s.pads.clear();
-                        s.preset = "Balanced — custom room and meeting settings".into();
-                        (600.0, format!("Next preset: {}", s.preset))
-                    }
-                    "expand" => (DEFAULT_WIDTH, "Open the full window".to_owned()),
+                    "power" => (DEFAULT_WIDTH, "Start JeaxMic".to_owned()),
+                    "close" => (DEFAULT_WIDTH, "Close the strip".to_owned()),
                     _ => (
                         DEFAULT_WIDTH,
                         format!(
@@ -3100,7 +3110,7 @@ mod tests {
                 );
                 println!("SNAPSHOT {}", image.display());
             }
-            for (name, count) in [("preset", s.pads.len() + 2), ("expand", s.pads.len() + 3)] {
+            for (name, count) in [("power", s.pads.len() + 2), ("close", s.pads.len() + 4)] {
                 let mut preview = StripPreview(s.clone(), Meter::Live(-20.0));
                 let image = super::super::snapshot::snapshot_with_events(
                     &mut preview,
@@ -3150,9 +3160,9 @@ mod tests {
         let s = strip(&["airhorn", "rimshot", "bruh"]);
         let measure = |t: &str| button_width(text_width(&ctx, t));
         let pads: Vec<f32> = s.pads.iter().map(|pad| measure(&pad.name)).collect();
-        let width = fitting_width(&pads, measure(&s.preset));
+        let width = fitting_width(&pads);
         let (texts, _) = run(Meter::Live(-20.0), &s, width, None, false);
-        for label in ["airhorn", "rimshot", "bruh", "Balanced"] {
+        for label in ["airhorn", "rimshot", "bruh"] {
             assert!(
                 names(&texts).contains(&label),
                 "{label} doesn't fit in {width}: {:?}",
@@ -3494,33 +3504,51 @@ mod tests {
     }
 
     #[test]
-    fn presets_cycle_in_order_and_wrap() {
+    fn a_closed_strip_stays_closed() {
+        for collapsed in [false, true] {
+            let mut app = App::stopped(Settings {
+                collapsed,
+                ..Settings::default()
+            });
+            app.hidden = collapsed;
+            let ctx = egui::Context::default();
+            assert!(app.strip_visible());
+            app.close_strip(&ctx);
+            assert!(!app.strip_visible() && app.dirty_since.is_some());
+            assert!(!app.hidden, "without a tray icon the window comes back");
+            // Not by minimizing, by showing the window or after a restart.
+            assert!(!app.settings.minimize_to_strip);
+            app.run_command(&ctx, Command::Show);
+            assert!(!app.strip_visible());
+            let saved = serde_json::to_value(&app.settings).unwrap();
+            let again = App::stopped(serde_json::from_value(saved).unwrap());
+            assert!(!again.strip_visible());
+        }
+    }
+
+    #[test]
+    fn a_fitted_strip_follows_its_pads_without_counting_as_resized() {
         let mut app = App::stopped(Settings::default());
-        assert_eq!(app.preset_name(), "Balanced");
-        let names: Vec<String> = (0..5)
-            .map(|_| {
-                app.next_preset();
-                app.preset_name()
-            })
-            .collect();
-        assert_eq!(
-            names,
-            [
-                "Mechanical keyboard",
-                "Quiet room",
-                "Noisy room",
-                "Low CPU",
-                "Balanced"
-            ]
-        );
-        app.settings.strength = 0.33;
-        assert_eq!(app.preset_name(), "Custom");
-        app.next_preset();
-        assert_eq!(
-            app.preset_name(),
-            "Balanced",
-            "from custom settings, start at the first preset"
-        );
+        let ctx = egui::Context::default();
+        let show = |app: &mut App| {
+            for _ in 0..SETTLE_FRAMES + 3 {
+                let mut input = egui::RawInput::default();
+                let info = input.viewports.get_mut(&ViewportId::ROOT).unwrap();
+                let rect =
+                    Rect::from_min_size(Pos2::ZERO, Vec2::new(app.overlay_spawn_width, HEIGHT));
+                info.outer_rect = Some(rect);
+                info.inner_rect = Some(rect);
+                info.native_pixels_per_point = Some(1.0);
+                let _ = ctx.run_ui(input, |ui| app.show_overlay(ui.ctx()));
+            }
+            app.overlay_spawn_width
+        };
+        let empty = show(&mut app);
+        let mut pad = config::Pad::new("airhorn.wav".into());
+        pad.starred = true;
+        app.settings.sounds.push(pad);
+        assert!(show(&mut app) > empty + 30.0, "a new pad gets its own room");
+        assert_eq!(app.settings.strip_width, None);
     }
 
     #[test]

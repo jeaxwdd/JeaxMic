@@ -1,6 +1,6 @@
 [package]
 name = "jeaxmic"
-version = "1.0.0"
+version = "1.0.1"
 edition = "2024"
 description = "Native real-time microphone cleaner and soundboard for Windows and Linux"
 license-file = "LICENSE"
@@ -103,6 +103,7 @@ windows = { version = "0.62", features = [
   "Win32_Devices_FunctionDiscovery",
   "Win32_Foundation",
   "Win32_Globalization",
+  "Win32_Graphics_Dwm",
   "Win32_Graphics_Gdi",
   "Win32_Media",
   "Win32_Media_Audio",

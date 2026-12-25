@@ -345,7 +345,10 @@ pub struct App {
     /// The user pressed Update: install as soon as the download is verified.
     install_when_ready: bool,
     /// The window is out of sight, and when to hand its memory back.
-    away: bool,
+    /// The window is not in use; `true` when it cannot be seen at all.
+    away: Option<bool>,
+    covered: bool,
+    covered_checked: Option<Instant>,
     release_memory_at: Option<Instant>,
 }
 
@@ -360,6 +363,7 @@ impl App {
         just_updated: bool,
     ) -> Self {
         widgets::configure_text_styles(ctx);
+        ctx.add_plugin(widgets::SmallAtlas);
         let mut app = Self::stopped(settings);
         app.apply_appearance(ctx);
         app.ai_models = crate::rvc::models();
@@ -535,7 +539,9 @@ impl App {
             mic_test: mic_test::MicTest::default(),
             update_error: None,
             install_when_ready: false,
-            away: false,
+            away: None,
+            covered: false,
+            covered_checked: None,
             release_memory_at: None,
         }
     }
@@ -1231,13 +1237,28 @@ impl App {
         }
     }
 
-    /// Fifteen seconds after the window goes out of sight (or JeaxMic starts
-    /// hidden, once the models have loaded), its memory goes back to Windows.
-    fn release_memory_when_away(&mut self) {
-        let away = self.hidden || self.was_minimized;
+    /// Whether other windows hide this one completely, checked twice a second.
+    fn check_covered(&mut self, ctx: &egui::Context) {
+        if self.hidden || self.was_minimized || ctx.input(|i| i.focused) {
+            self.covered = false;
+            self.covered_checked = None;
+        } else if self
+            .covered_checked
+            .is_none_or(|at| at.elapsed() >= Duration::from_millis(450))
+        {
+            self.covered_checked = Some(Instant::now());
+            self.covered = main_window_covered();
+        }
+    }
+
+    /// Fifteen seconds after you turn to another program, or the window goes
+    /// out of sight, memory not in use goes back to Windows.
+    fn release_memory_when_away(&mut self, focused: bool) {
+        let unseen = self.hidden || self.was_minimized || self.covered;
+        let away = (unseen || !focused).then_some(unseen);
         if away != self.away {
             self.away = away;
-            self.release_memory_at = away.then(|| Instant::now() + Duration::from_secs(15));
+            self.release_memory_at = away.map(|_| Instant::now() + Duration::from_secs(15));
         }
         if self
             .release_memory_at
@@ -1828,7 +1849,8 @@ impl eframe::App for App {
             return;
         }
         self.minimize_to_strip(ctx);
-        self.release_memory_when_away();
+        self.check_covered(ctx);
+        self.release_memory_when_away(ctx.input(|input| input.focused));
         self.remember_window(ctx);
         self.show_overlay(ctx);
         // Adaptive repaint cadence: 30 fps only when a live scope, waveform,
@@ -1849,24 +1871,29 @@ impl eframe::App for App {
                 self.updater.status(),
                 crate::update::Status::Checking | crate::update::Status::Downloading(_)
             );
-        let live_scope_visible = !self.hidden && self.page == Page::Voice && self.engine.is_some();
+        let in_sight = !self.hidden && !self.covered;
+        let live_scope_visible = in_sight && self.page == Page::Voice && self.engine.is_some();
+        // The strip moves only while something is heard.
         let meter_live =
-            self.strip_visible() && (self.engine.is_some() || !self.playing.is_empty());
+            self.strip_visible() && (self.meter().speaking() || !self.playing.is_empty());
         // The core follows your voice on every page. Full smoothness only for
         // the window in use, so a game in front keeps the GPU.
-        let live_core = widgets::motion(ctx) && !self.hidden && self.engine.is_some();
+        let live_core = widgets::motion(ctx) && in_sight && self.engine.is_some();
         let focused = ctx.input(|input| input.focused);
         let frame_time = if live_core && focused {
             widgets::frame_ms(ctx)
-        } else if !focused && (live_scope_visible || (!self.hidden && active_job) || meter_live) {
+        } else if !focused && (live_scope_visible || (in_sight && active_job) || meter_live) {
             widgets::BACKGROUND_FRAME_MS
-        } else if live_scope_visible || (!self.hidden && active_job) || meter_live {
+        } else if live_scope_visible || (in_sight && active_job) || meter_live {
             33
-        } else if !self.hidden && self.engine.is_some() {
+        } else if in_sight && self.engine.is_some() {
             // Static pages (Settings, idle Soundboard/Dictation/Record): keep
             // the console meters smooth without burning 30 fps GPU work.
             100
-        } else if self.dirty_since.is_some() || active_job {
+        } else if self.dirty_since.is_some()
+            || active_job
+            || (self.strip_visible() && self.engine.is_some())
+        {
             150
         } else {
             // Completely idle (visible or hidden in tray): user input, hotkeys,
@@ -2144,6 +2171,70 @@ fn on_a_monitor(px: [i32; 2]) -> bool {
 #[cfg(not(any(windows, target_os = "linux")))]
 fn on_a_monitor(_: [i32; 2]) -> bool {
     true
+}
+
+/// Whether one window in front hides the whole main window. A game or browser
+/// usually does, and then there is nothing to draw.
+#[cfg(windows)]
+fn main_window_covered() -> bool {
+    use windows::Win32::Foundation::{HWND, RECT};
+    use windows::Win32::Graphics::Dwm::{
+        DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWINDOWATTRIBUTE, DwmGetWindowAttribute,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        FindWindowW, GW_HWNDPREV, GWL_EXSTYLE, GetWindow, GetWindowLongW, GetWindowThreadProcessId,
+        IsIconic, IsWindowVisible, WS_EX_LAYERED,
+    };
+    // SAFETY: `value` is as large as the attribute asked for.
+    unsafe fn attribute<T: Default>(window: HWND, which: DWMWINDOWATTRIBUTE) -> Option<T> {
+        let mut value = T::default();
+        let size = size_of::<T>() as u32;
+        unsafe { DwmGetWindowAttribute(window, which, (&raw mut value).cast(), size) }.ok()?;
+        Some(value)
+    }
+    // SAFETY: plain queries; a window that closes meanwhile only makes them fail.
+    unsafe {
+        let title = windows::core::HSTRING::from(concat!("JeaxMic v", env!("CARGO_PKG_VERSION")));
+        let Ok(ours) = FindWindowW(None, &title) else {
+            return false;
+        };
+        let mut pid = 0;
+        GetWindowThreadProcessId(ours, Some(&mut pid));
+        if pid != std::process::id() {
+            return false;
+        }
+        let Some(place) = attribute::<RECT>(ours, DWMWA_EXTENDED_FRAME_BOUNDS) else {
+            return false;
+        };
+        let mut above = ours;
+        // The order can change while it is read; the limit ends a loop.
+        for _ in 0..500 {
+            let Ok(next) = GetWindow(above, GW_HWNDPREV) else {
+                return false;
+            };
+            above = next;
+            // Overlays can be see-through, and a cloaked window is not on screen.
+            if IsWindowVisible(above).as_bool()
+                && !IsIconic(above).as_bool()
+                && GetWindowLongW(above, GWL_EXSTYLE) as u32 & WS_EX_LAYERED.0 == 0
+                && attribute::<u32>(above, DWMWA_CLOAKED) == Some(0)
+                && attribute::<RECT>(above, DWMWA_EXTENDED_FRAME_BOUNDS).is_some_and(|front| {
+                    front.left <= place.left
+                        && front.top <= place.top
+                        && front.right >= place.right
+                        && front.bottom >= place.bottom
+                })
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+#[cfg(not(windows))]
+fn main_window_covered() -> bool {
+    false
 }
 
 fn open_url(ctx: &egui::Context, target: &str) {

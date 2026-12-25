@@ -37,6 +37,21 @@ pub fn hairline(dark_mode: bool) -> Color32 {
     }
 }
 
+/// egui makes the letter texture as wide as the graphics card allows, 16384
+/// pixels on most, and keeps a copy of it in memory. The letters used here
+/// fit a small one.
+pub struct SmallAtlas;
+
+impl egui::Plugin for SmallAtlas {
+    fn debug_name(&self) -> &'static str {
+        "small letter texture"
+    }
+
+    fn input_hook(&mut self, _ctx: &egui::Context, input: &mut egui::RawInput) {
+        input.max_texture_side = Some(input.max_texture_side.unwrap_or(2048).min(2048));
+    }
+}
+
 /// Set text in the technical face Windows ships, with a heavier cut for
 /// headings. Keep egui's full glyph fallback chain, and its built-in face
 /// when a platform has no matching system font.
