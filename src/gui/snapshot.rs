@@ -845,11 +845,6 @@ fn snapshot_console() {
         true,
     );
     snapshot(&mut app, "console-idle", size, 1.15, true);
-    snapshot(&mut app, "model-light", size, 1., false);
-    snapshot(&mut app, "model-compact", egui::vec2(700., 420.), 1., true);
-    app.confirm_hide_model = true;
-    snapshot(&mut app, "model-hide", size, 1., true);
-    app.confirm_hide_model = false;
     app.engine = Some(crate::engine::Engine::for_test());
     app.engine
         .as_ref()
@@ -979,10 +974,18 @@ fn snapshot_console() {
             app.take = None;
             app.last_dictation =
                 "The mic check sounds good. Let’s start with the first question.".into();
+            snapshot(
+                &mut app,
+                "speech-compact",
+                egui::vec2(700., 420.),
+                1.5,
+                true,
+            );
+            snapshot(&mut app, "speech-light", size, 1.15, false);
         }
         snapshot(
             &mut app,
-            &format!("console-{}", page.title().to_lowercase()),
+            &format!("console-{}", page.title().to_lowercase().replace(' ', "-")),
             size,
             1.15,
             true,

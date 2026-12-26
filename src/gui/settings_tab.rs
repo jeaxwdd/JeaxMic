@@ -53,6 +53,34 @@ fn startup_hint() -> &'static str {
     "Starts hidden in the notification area"
 }
 
+/// Always on top of the page: what it is for, and what it costs. Short windows
+/// get one line, so the controls stay in view.
+fn draw_speech_notice(ui: &mut egui::Ui, roomy: bool) {
+    let color = widgets::text_color(ui, AMBER);
+    let title = tr("This only turns your speech into text");
+    let cost = tr(
+        "It uses a lot of RAM: over 1 GB with the largest model. Do not use it if you do not need it. Noise removal and sounds work without it.",
+    );
+    if !roomy {
+        let short = tr("Speech to text only. Uses a lot of RAM; skip it if you do not need it.");
+        let short = RichText::new(short).size(11.0).color(color);
+        ui.add(egui::Label::new(short).truncate())
+            .on_hover_text(format!("{title}\n{cost}"));
+        return;
+    }
+    egui::Frame::new()
+        .fill(AMBER.gamma_multiply(0.12))
+        .stroke(egui::Stroke::new(1.0, color))
+        .corner_radius(22)
+        .inner_margin(egui::Margin::symmetric(18, 14))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(RichText::new(title).font(widgets::heading(ui, 17.0)));
+            ui.label(cost);
+        });
+    ui.add_space(12.0);
+}
+
 impl App {
     pub(super) fn draw_settings_tab(&mut self, ui: &mut egui::Ui) {
         let half = (ui.available_width() - 16.) * 0.5;
@@ -115,18 +143,6 @@ impl App {
                 widgets::scroll_on_focus(&motion);
                 if motion.changed() {
                     widgets::set_motion(ui.ctx(), self.settings.animations);
-                    self.touch();
-                }
-                let suggest = widgets::switch(
-                    ui,
-                    &mut self.settings.suggest_model,
-                    tr("Suggest the language model"),
-                )
-                .on_hover_text(tr(
-                    "Shows it on the Voice page until a model for all languages is downloaded",
-                ));
-                widgets::scroll_on_focus(&suggest);
-                if suggest.changed() {
                     self.touch();
                 }
             },
@@ -505,6 +521,8 @@ impl App {
             ui.spacing_mut().interact_size.y = 30.;
             ui.spacing_mut().item_spacing.y = 7.;
         }
+        let roomy = spacious && ui.ctx().content_rect().height() >= 700.;
+        draw_speech_notice(ui, roomy);
         let dark = ui.visuals().dark_mode;
         egui::Frame::new()
             .fill(ui.visuals().faint_bg_color)
@@ -513,13 +531,14 @@ impl App {
             .inner_margin(if spacious {
                 egui::Margin::symmetric(18, 16)
             } else {
-                egui::Margin::symmetric(12, 7)
+                egui::Margin::symmetric(12, 4)
             })
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 if spacious {
                     ui.label(
-                        RichText::new(tr("Dictation shortcut")).font(widgets::heading(ui, 16.0)),
+                        RichText::new(tr("Speech to text shortcut"))
+                            .font(widgets::heading(ui, 16.0)),
                     );
                 }
                 self.draw_shortcut_row(
@@ -550,7 +569,7 @@ impl App {
                     );
                 }
             });
-        ui.add_space(8.0);
+        ui.add_space(if spacious { 8.0 } else { 3.0 });
         // Shortcut warnings must not change the speech controls' identities.
         ui.scope_builder(
             egui::UiBuilder::new().id(egui::Id::new("dictation-speech")),
@@ -570,7 +589,7 @@ impl App {
                 ACCENT,
                 |_| {},
                 |ui| {
-                    ui.weak(tr("Your most recent dictation will appear here."));
+                    ui.weak(tr("The last text made from your speech will appear here."));
                 },
             );
         }
@@ -881,12 +900,6 @@ impl App {
         {
             return;
         }
-        ui.add_space(4.0);
-        self.best_model_button(ui);
-        ui.add_space(4.0);
-    }
-
-    pub(super) fn best_model_button(&mut self, ui: &mut egui::Ui) {
         let best = SpeechModel::BEST_ANY_LANGUAGE;
         let ready = best.is_downloaded();
         let text = tr(if ready {
@@ -894,6 +907,7 @@ impl App {
         } else {
             "Get the best model for your language · 967 MB"
         });
+        ui.add_space(4.0);
         let text = RichText::new(text)
             .font(widgets::heading(ui, 14.0))
             .color(egui::Color32::from_gray(15));
@@ -915,6 +929,7 @@ impl App {
             }
             ui.ctx().request_repaint();
         }
+        ui.add_space(4.0);
     }
 
     /// Download progress, or the button to download or remove the model.
@@ -1008,7 +1023,7 @@ impl App {
             let remove = ui
                 .add_enabled(!in_use, egui::Button::new(tr("Remove")))
                 .on_hover_text(tr("Delete the downloaded model"))
-                .on_disabled_hover_text(tr("Finish dictation before removing a speech model"));
+                .on_disabled_hover_text(tr("Finish speech to text before removing its model"));
             widgets::scroll_on_focus(&remove);
             control = Some(remove.id);
             if in_use && owner == Some(remove.id) {
@@ -5331,7 +5346,7 @@ mod tests {
                                 }
                                 if switched {
                                     assert_eq!(app.page, Page::Soundboard);
-                                    let dictation = button(&output, "Dictation");
+                                    let dictation = button(&output, "Speech to text");
                                     draw_size(
                                         &mut app,
                                         &ctx,
@@ -6549,7 +6564,7 @@ mod tests {
                                 }
                                 if switched {
                                     assert_eq!(app.page, Page::Soundboard);
-                                    let dictation = button(&output, "Dictation");
+                                    let dictation = button(&output, "Speech to text");
                                     draw_size(
                                         &mut app,
                                         &ctx,

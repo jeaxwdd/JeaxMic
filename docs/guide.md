@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Download](#download) · [Windows setup](#discord-setup) · [Linux](#linux) · [Build on Windows](#windows-requirements)
 
-[Voice effects](#voice-effects-and-filters) · [Mic controls](#adjusting) · [AI Voice](#ai-voice-experimental) · [Soundboard](#soundboard) · [Record](#record) · [Dictation](#speech-to-text) · [Hotkeys](#hotkeys-and-the-notification-area) · [Updates](#updates) · [Logs](#logs)
+[Voice effects](#voice-effects-and-filters) · [Mic controls](#adjusting) · [AI Voice](#ai-voice-experimental) · [Soundboard](#soundboard) · [Record](#record) · [Speech to text](#speech-to-text) · [Hotkeys](#hotkeys-and-the-notification-area) · [Updates](#updates) · [Logs](#logs)
 
 ## Download
 
@@ -228,23 +228,23 @@ On Linux, the version number opens the releases page.
 
 ## Speech to text
 
-On the **Dictation** page, pick a model and click **Download**. Tiny, Base and Small have English versions. Base and Small also support multiple languages. JeaxMic checks each file against the size and SHA-256 digest for the selected revision. If a file is missing or damaged, choose **Repair** to download the affected files again.
+On the **Speech to text** page, pick a model and click **Download**. Tiny, Base and Small have English versions. Base and Small also support multiple languages. JeaxMic checks each file against the size and SHA-256 digest for the selected revision. If a file is missing or damaged, choose **Repair** to download the affected files again.
 
 Set a **Shortcut**, put the cursor in the destination app, hold the shortcut while speaking, and release it to transcribe locally. Choose **Press to start, again to stop** for longer dictation. Recording ends automatically after 5 minutes. Turn on **Copy only** before finishing a take to keep text in JeaxMic until you choose **Copy**. A queued take keeps its delivery setting.
 
-On Windows and X11, JeaxMic remembers the focused window when you stop recording and checks it again before typing. If the check fails, use **Copy** on the Dictation page. These checks cannot distinguish every field within one app. For sensitive text, use **Copy only**. Elevated Windows apps may reject typing. Wayland uses manual copy by default and offers an explicit opt-in for portal typing.
+On Windows and X11, JeaxMic remembers the focused window when you stop recording and checks it again before typing. If the check fails, use **Copy** on the Speech to text page. These checks cannot distinguish every field within one app. For sensitive text, use **Copy only**. Elevated Windows apps may reject typing. Wayland uses manual copy by default and offers an explicit opt-in for portal typing.
 
 Starting **Download** with the keyboard moves focus to **Cancel**. Cancelling, finishing a download or using **Remove** returns focus to the model selector. Holding **Enter** or **Space** performs the action once; release before taking the next action. Moving focus, changing pages or choosing the next model during a download preserves your choice. If dictation makes a focused **Remove** button unavailable, focus returns to the model selector.
 
 When dictation stops, **Finishing recording…** shows while the WAV writer drains its remaining audio in the background. The next take can start once this finishes, or immediately after you discard it.
 
-While listening or finishing a take, **Discard recording** on the Dictation page stops the current take without transcribing or typing it. This also works if its shortcut has been cleared or reassigned; the previous transcript stays available to copy.
+While listening or finishing a take, **Discard recording** on the Speech to text page stops the current take without transcribing or typing it. This also works if its shortcut has been cleared or reassigned; the previous transcript stays available to copy.
 
 After recording, **Cancel transcription** discards the current transcription and any queued takes before they type. JeaxMic shows **Cancelling transcription…** until the worker finishes its current model step. The previous transcript stays available to copy, and new recordings can be transcribed normally.
 
 Keyboard cancellation keeps focus on the progress status until transcription stops, then moves to **Copy**, or the model selector if there is no previous transcript. Activating **Discard recording** from the keyboard returns focus to the same controls. Release **Enter** or **Space** before taking the next action. Moving focus or changing pages while cancellation finishes preserves your choice.
 
-**Tab** and **Shift+Tab** scroll focused Dictation controls into view on short screens. In the model selector, **Enter** opens the menu, **Tab** moves between models, **Enter** chooses one, and **Escape** closes it without changing the model. Choosing a model returns focus to the selector. Shortcut warnings and new recordings preserve keyboard focus, and background status changes preserve your transcript selection.
+**Tab** and **Shift+Tab** scroll focused controls on this page into view on short screens. In the model selector, **Enter** opens the menu, **Tab** moves between models, **Enter** chooses one, and **Escape** closes it without changing the model. Choosing a model returns focus to the selector. Shortcut warnings and new recordings preserve keyboard focus, and background status changes preserve your transcript selection.
 
 The transcription queue holds open audio files marked for deletion. Quitting cancels pending transcription and model downloads, and closing the file handles releases the queued audio. Closing to the notification area keeps them running.
 

@@ -86,7 +86,7 @@ impl Page {
             Page::Voice => "Voice",
             Page::Soundboard => "Soundboard",
             Page::Record => "Record",
-            Page::Dictation => "Dictation",
+            Page::Dictation => "Speech to text",
             Page::Settings => "Settings",
         }
     }
@@ -317,8 +317,6 @@ pub struct App {
     quitting: bool,
     /// A quit request would discard an active recording or unsaved take.
     confirm_quit: bool,
-    /// Asking whether to hide the speech model suggestion.
-    confirm_hide_model: bool,
     /// New releases: checked daily, installed when the user asks.
     updater: Updater,
     /// When this launch started, if it is a freshly installed update.
@@ -525,7 +523,6 @@ impl App {
             hidden: false,
             quitting: false,
             confirm_quit: false,
-            confirm_hide_model: false,
             updater: Updater::new(false, || {}),
             updated_at: None,
             manual_update_check: false,
@@ -1636,7 +1633,7 @@ impl App {
         }
         if !self.settings.speech_model.is_downloaded() {
             self.dictation_status = (
-                "Download a speech model on the Dictation page first".into(),
+                "Download a model on the Speech to text page first".into(),
                 AMBER,
             );
             return;
@@ -1686,7 +1683,8 @@ impl App {
         self.dictation_status = match recording.recorder.finish() {
             Ok(Some(take)) => {
                 if let Some(warning) = take.warning() {
-                    self.dictation_status = (short(&format!("Dictation stopped: {warning}")), RED);
+                    self.dictation_status =
+                        (short(&format!("Speech to text stopped: {warning}")), RED);
                     return None;
                 }
                 self.dictation_status = (String::new(), MUTED);
@@ -1701,7 +1699,7 @@ impl App {
     /// End the current take without queueing transcription or typing.
     fn discard_dictation(&mut self) {
         if self.dictating.take().is_some() {
-            self.dictation_status = ("Dictation recording discarded".into(), MUTED);
+            self.dictation_status = ("Speech recording discarded".into(), MUTED);
         }
     }
 
@@ -3039,9 +3037,7 @@ mod tests {
             assert_eq!(
                 expected,
                 (
-                    capture_error
-                        .unwrap_or("Dictation recording discarded")
-                        .into(),
+                    capture_error.unwrap_or("Speech recording discarded").into(),
                     if capture_error.is_some() { RED } else { MUTED }
                 )
             );
@@ -3118,7 +3114,7 @@ mod tests {
                 "discarded audio must never reach the transcription worker"
             );
             assert_eq!(app.last_dictation, "Previous transcript");
-            assert_eq!(app.dictation_status.0, "Dictation recording discarded");
+            assert_eq!(app.dictation_status.0, "Speech recording discarded");
 
             app.run_command(&egui::Context::default(), Command::DictateReleased);
             assert!(app.dictating.is_none());
@@ -4033,7 +4029,7 @@ mod tests {
         let (texts, _) = render(&mut app, egui::vec2(700.0, 420.0));
         assert!(visible(&texts, "Listening…").is_none());
         assert!(visible(&texts, "Discard recording").is_none());
-        assert!(visible(&texts, "Dictation recording discarded").is_some());
+        assert!(visible(&texts, "Speech recording discarded").is_some());
     }
 
     #[test]
@@ -4213,7 +4209,13 @@ mod tests {
                 let wide = size.x >= 900.0;
                 let nav = console::nav_height(size);
                 let mut edge = 0.0;
-                for name in ["Voice", "Soundboard", "Record", "Dictation", "Settings"] {
+                for name in [
+                    "Voice",
+                    "Soundboard",
+                    "Record",
+                    "Speech to text",
+                    "Settings",
+                ] {
                     let r = visible(&texts, name)
                         .unwrap_or_else(|| panic!("missing {name} at {size:?}"));
                     let placed = if wide {
@@ -4248,6 +4250,28 @@ mod tests {
                         && (wide || mix.right() < visible(&texts, "Start").unwrap().left())
                 );
             }
+        }
+    }
+
+    #[test]
+    fn speech_to_text_always_says_what_it_costs() {
+        for (size, text) in [
+            (
+                egui::vec2(700.0, 420.0),
+                "Speech to text only. Uses a lot of RAM; skip it if you do not need it.",
+            ),
+            (
+                egui::vec2(1100.0, 740.0),
+                "This only turns your speech into text",
+            ),
+        ] {
+            let mut app = App::stopped(Settings::default());
+            app.page = Page::Dictation;
+            app.last_dictation = "Notes".into();
+            let (texts, _) = render(&mut app, size);
+            let notice = visible(&texts, text).unwrap();
+            let shortcut = visible(&texts, "Shortcut").unwrap();
+            assert!(notice.bottom() < shortcut.top(), "{size:?}");
         }
     }
 
@@ -4900,7 +4924,7 @@ mod tests {
             "Voice",
             "Soundboard",
             "Record",
-            "Dictation",
+            "Speech to text",
             "Settings",
         ] {
             assert!(

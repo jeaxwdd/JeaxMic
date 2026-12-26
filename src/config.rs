@@ -89,8 +89,6 @@ pub struct Settings {
     pub strip_width: Option<f32>,
     /// First-run checklist progress.
     pub setup: Setup,
-    /// Suggest the speech model for other languages on the Voice page.
-    pub suggest_model: bool,
     /// Where the main window was, in screen pixels, and its size in points.
     pub window_position: Option<[i32; 2]>,
     pub window_size: Option<[f32; 2]>,
@@ -167,7 +165,6 @@ impl Default for Settings {
             setup: Setup::default(),
             window_position: None,
             window_size: None,
-            suggest_model: true,
             language: String::new(),
             theme: Theme::default(),
             ui_scale: 1.0,

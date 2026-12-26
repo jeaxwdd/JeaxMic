@@ -175,7 +175,7 @@ mod native {
             let _ = self
                 .icon
                 .set_tooltip(Some(tr(match (listening, running, muted) {
-                    (true, _, _) => "JeaxMic · listening for dictation",
+                    (true, _, _) => "JeaxMic · listening for speech to text",
                     (false, false, _) => "JeaxMic · stopped",
                     (false, true, true) => "JeaxMic · mic muted",
                     (false, true, false) => "JeaxMic · running",

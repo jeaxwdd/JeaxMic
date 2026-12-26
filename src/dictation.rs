@@ -313,7 +313,7 @@ impl SpeechModel {
         for (name, (size, digest)) in MODEL_FILES.into_iter().zip(self.manifest()) {
             if !valid_model_file(&dir.join(name), size, digest, cancel)? {
                 let _ = fs::write(dir.join(".needs-repair"), name);
-                bail!("Model file {name} needs repair. Choose Repair in Dictation.");
+                bail!("Model file {name} needs repair. Choose Repair in Speech to text.");
             }
         }
         Ok(())

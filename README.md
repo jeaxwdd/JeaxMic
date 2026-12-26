@@ -8,9 +8,9 @@
 
 Everything runs on your own PC. No account, no cloud.
 
-[**Download for Windows**](https://github.com/jeaxwdd/JeaxMic/releases/latest/download/JeaxMic-Setup.exe) · [Website](https://jeaxtech.org/apps/jeaxmic) · [User guide](docs/guide.md) · [What's new](docs/releases/v1.0.2.md)
+[**Download for Windows**](https://github.com/jeaxwdd/JeaxMic/releases/latest/download/JeaxMic-Setup.exe) · [Website](https://jeaxtech.org/apps/jeaxmic) · [User guide](docs/guide.md) · [What's new](docs/releases/v1.0.3.md)
 
-![JeaxMic running: live levels, the soundboard, a recording and dictation](docs/media/demo.gif)
+![JeaxMic running: live levels, the soundboard, a recording and speech to text](docs/media/demo.gif)
 
 [Watch in full quality (MP4)](https://github.com/jeaxwdd/JeaxMic/raw/main/docs/media/demo.mp4)
 
@@ -23,7 +23,7 @@ Everything runs on your own PC. No account, no cloud.
 - **Plays sounds into the call.** Every sound has its own key and volume. You set separately what others hear and what you hear.
 - **Shows up as JeaxMic.** Discord and other apps list the microphone under its own name.
 - **Records and trims.** Save as WAV, or turn a take into a new sound.
-- **Types what you say.** Dictation runs on your PC and works in any window.
+- **Types what you say.** Speech to text runs on your PC and works in any window. It is optional and uses a lot of RAM while it works: over 1 GB with the largest model.
 - **Speaks ten languages.** English, Türkçe, Deutsch, Español, Français, Português, Italiano, Polski, Nederlands, Русский.
 - **Updates itself.** An **Update** button appears when a new version is out. One press installs it, and every update must carry a valid signature.
 
@@ -46,7 +46,7 @@ Needs Windows 10 or 11, 64-bit. Linux users can [build it from source](CONTRIBUT
 | Soundboard | Record |
 | --- | --- |
 | ![Sound pads, each with a key and a volume](docs/screenshots/v1.0.0/soundboard.png) | ![A recorded wave with trim and save controls](docs/screenshots/v1.0.0/record.png) |
-| **Dictation** | **Settings** |
+| **Speech to text** | **Settings** |
 | ![Dictated text and its shortcut](docs/screenshots/v1.0.0/dictation.png) | ![Shortcuts and startup options](docs/screenshots/v1.0.0/settings.png) |
 
 ## License

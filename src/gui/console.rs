@@ -405,7 +405,7 @@ impl App {
     /// The pages, on a floating dock whose highlight slides to the open one.
     fn draw_dock(&mut self, ui: &mut Ui, lane: Rect) {
         let v = ui.visuals().clone();
-        let item = vec2(((lane.width() - 60.0) / 5.0).min(116.0), 54.0);
+        let item = vec2(((lane.width() - 60.0) / 5.0).min(140.0), 54.0);
         let size = vec2(item.x * 5.0 + 12.0, item.y + 10.0);
         let dock = Rect::from_center_size(lane.center() - vec2(0.0, 7.0), size);
         let p = ui.painter().clone();
@@ -504,7 +504,7 @@ impl App {
         let font = widgets::heading(ui, if narrow { 12.0 } else { 13.5 });
         let widths = Page::ALL.map(|p| {
             ui.painter()
-                .layout_no_wrap(p.title().into(), font.clone(), Color32::WHITE)
+                .layout_no_wrap(tr(p.title()), font.clone(), Color32::WHITE)
                 .size()
                 .x
         });
@@ -596,9 +596,9 @@ impl App {
                     .as_ref()
                     .is_some_and(|r| r.recorder.is_stopping())
                 {
-                    ("Dictation  • finishing", Some(ACCENT))
+                    ("Speech to text  • finishing", Some(ACCENT))
                 } else {
-                    ("Dictation  • listening", Some(AMBER))
+                    ("Speech to text  • listening", Some(AMBER))
                 }
             }
             _ => (page.title(), None),
