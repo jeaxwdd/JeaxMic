@@ -108,8 +108,8 @@ pub(crate) fn request_audio_thread(sample_rate: u32, what: &'static str) {
 }
 
 /// Return freed memory to Windows. With `background`, also hand back pages that
-/// are not in use now, such as the hidden window's. Not while the voice runs:
-/// when RAM is full, pages still needed come back from disk.
+/// are not in use now, such as the hidden window's. While the voice runs, ask
+/// [`ram_has_room`] first: when RAM is full, pages still needed come back from disk.
 pub(crate) fn release_memory(background: bool) {
     #[cfg(windows)]
     {
@@ -140,6 +140,24 @@ pub(crate) fn release_memory(background: bool) {
     }
     #[cfg(not(windows))]
     let _ = background;
+}
+
+/// Whether pages handed back now stay in RAM (3 ms to fetch again) rather than
+/// going to disk (hundreds of ms).
+pub(crate) fn ram_has_room() -> bool {
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+        let mut status = MEMORYSTATUSEX {
+            dwLength: size_of::<MEMORYSTATUSEX>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: `status` is ours and carries its size.
+        unsafe { GlobalMemoryStatusEx(&mut status) }.is_ok()
+            && (1..80).contains(&status.dwMemoryLoad)
+    }
+    #[cfg(not(windows))]
+    true
 }
 
 /// Millisecond waits while it lives. Windows otherwise rounds a 6 ms wait up

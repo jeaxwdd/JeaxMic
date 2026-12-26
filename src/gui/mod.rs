@@ -1272,10 +1272,11 @@ impl App {
             .release_memory_at
             .is_some_and(|at| Instant::now() >= at)
         {
-            self.release_memory_at = None;
-            // Not the voice's own pages while it runs: with a game filling the
-            // RAM they come back from disk, too late for the call.
-            crate::rt::release_memory(self.engine.is_none());
+            // With a game filling the RAM, the voice's pages would come back
+            // from disk, too late for the call. Wait until there is room.
+            let safe = self.engine.is_none() || crate::rt::ram_has_room();
+            self.release_memory_at = (!safe).then(|| Instant::now() + Duration::from_secs(60));
+            crate::rt::release_memory(safe);
         }
     }
 
