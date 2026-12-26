@@ -350,6 +350,11 @@ pub struct App {
     covered: bool,
     covered_checked: Option<Instant>,
     release_memory_at: Option<Instant>,
+    /// Late voice frames already acted on, and until when to draw less.
+    late_seen: u32,
+    calm_until: Option<Instant>,
+    /// The strip's window could not be drawn; try again then.
+    strip_retry_at: Option<Instant>,
 }
 
 impl App {
@@ -543,6 +548,9 @@ impl App {
             covered: false,
             covered_checked: None,
             release_memory_at: None,
+            late_seen: 0,
+            calm_until: None,
+            strip_retry_at: None,
         }
     }
 
@@ -1265,8 +1273,31 @@ impl App {
             .is_some_and(|at| Instant::now() >= at)
         {
             self.release_memory_at = None;
-            crate::rt::release_memory(true);
+            // Not the voice's own pages while it runs: with a game filling the
+            // RAM they come back from disk, too late for the call.
+            crate::rt::release_memory(self.engine.is_none());
         }
+    }
+
+    /// When the voice comes late, draw the window less for a while. True then.
+    fn voice_first(&mut self, ctx: &egui::Context) -> bool {
+        let late = self.engine.as_ref().map_or(0, |e| e.stats().late);
+        if late < self.late_seen {
+            self.late_seen = 0; // the engine started again
+        }
+        if late - self.late_seen >= 3 {
+            if self.calm_until.is_none() {
+                logfile::warn("the voice came late; drawing the window less");
+            }
+            self.late_seen = late;
+            self.calm_until = Some(Instant::now() + Duration::from_secs(60));
+        }
+        if self.calm_until.is_some_and(|until| Instant::now() >= until) {
+            self.calm_until = None;
+        }
+        let calm = self.calm_until.is_some();
+        widgets::set_calm(ctx, calm);
+        calm
     }
 
     /// Hide or restore the full window; the strip can stay visible alongside it.
@@ -1853,6 +1884,7 @@ impl eframe::App for App {
         self.check_covered(ctx);
         self.release_memory_when_away(ctx.input(|input| input.focused));
         self.remember_window(ctx);
+        let calm = self.voice_first(ctx);
         self.show_overlay(ctx);
         // Adaptive repaint cadence: 30 fps only when a live scope, waveform,
         // meter strip, progress bar, or spinner is actually visible; slower
@@ -1900,6 +1932,11 @@ impl eframe::App for App {
             // Completely idle (visible or hidden in tray): user input, hotkeys,
             // tray clicks and background workers still wake immediately.
             500
+        };
+        let frame_time = if calm {
+            frame_time.max(widgets::CALM_FRAME_MS)
+        } else {
+            frame_time
         };
         ctx.request_repaint_after(Duration::from_millis(frame_time));
     }
@@ -4251,6 +4288,40 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_late_voice_slows_the_drawing_until_it_recovers() {
+        let ctx = egui::Context::default();
+        let mut app = App::stopped(Settings::default());
+        app.engine = Some(Engine::for_test());
+        let late = |app: &App, n| app.engine.as_ref().unwrap().set_late_for_test(n);
+        late(&app, 2);
+        assert!(!app.voice_first(&ctx), "a hiccup changes nothing");
+        late(&app, 3);
+        assert!(app.voice_first(&ctx) && app.voice_first(&ctx));
+        assert_eq!(widgets::frame_ms(&ctx), widgets::CALM_FRAME_MS);
+        app.calm_until = Some(Instant::now());
+        assert!(!app.voice_first(&ctx));
+        assert_ne!(widgets::frame_ms(&ctx), widgets::CALM_FRAME_MS);
+        late(&app, 0);
+        assert!(!app.voice_first(&ctx), "a new engine counts from zero");
+    }
+
+    #[test]
+    fn a_strip_window_that_cannot_be_drawn_does_not_end_the_app() {
+        egui::Context::set_immediate_viewport_renderer(|_, _| {});
+        let ctx = egui::Context::default();
+        let mut app = App::stopped(Settings {
+            always_show_strip: true,
+            ..Default::default()
+        });
+        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+            // The renderer applies to contexts that support several windows.
+            ui.ctx().set_embed_viewports(false);
+            app.show_overlay(ui.ctx());
+        });
+        assert!(app.strip_retry_at.is_some_and(|at| at > Instant::now()));
     }
 
     #[test]

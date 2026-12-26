@@ -231,6 +231,11 @@ impl App {
             self.overlay_placement = Placement::default();
             return;
         }
+        let now = std::time::Instant::now();
+        if self.strip_retry_at.is_some_and(|at| now < at) {
+            return;
+        }
+        self.strip_retry_at = None;
         let strip = self.strip_contents();
         // Sized to fit what it shows, unless resized by hand.
         let width = self.settings.strip_width.unwrap_or_else(|| {
@@ -262,25 +267,40 @@ impl App {
             .overlay_position
             .filter(|&px| super::on_a_monitor(px));
         let placement = &mut self.overlay_placement;
-        let (actions, seen) = ctx.show_viewport_immediate(
-            ViewportId::from_hash_of("jeaxmic-level-meter"),
-            builder,
-            |ui, _| {
-                let info = ui.ctx().input(|i| i.viewport().clone());
-                // egui reports viewport coordinates in points including UI zoom.
-                let scale = ui.ctx().pixels_per_point();
-                let (place, record) = placement.step(saved, info.outer_rect, Some(scale));
-                if let Some(pos) = place {
-                    ui.ctx()
-                        .send_viewport_cmd(ViewportCommand::OuterPosition(pos));
-                }
-                let actions = draw(ui, meter, &strip);
-                let seen = record
-                    .then(|| Some((info.outer_rect?.min, scale, info.inner_rect?.width())))
-                    .flatten();
-                (actions, seen)
-            },
-        );
+        // egui panics when Windows cannot give the strip a window, for example
+        // while the graphics driver restarts. The voice must survive that.
+        let mut drawn = false;
+        let show = std::panic::AssertUnwindSafe(|| {
+            ctx.show_viewport_immediate(
+                ViewportId::from_hash_of("jeaxmic-level-meter"),
+                builder,
+                |ui, _| {
+                    drawn = true;
+                    let info = ui.ctx().input(|i| i.viewport().clone());
+                    // egui reports viewport coordinates in points including UI zoom.
+                    let scale = ui.ctx().pixels_per_point();
+                    let (place, record) = placement.step(saved, info.outer_rect, Some(scale));
+                    if let Some(pos) = place {
+                        ui.ctx()
+                            .send_viewport_cmd(ViewportCommand::OuterPosition(pos));
+                    }
+                    let actions = draw(ui, meter, &strip);
+                    let seen = record
+                        .then(|| Some((info.outer_rect?.min, scale, info.inner_rect?.width())))
+                        .flatten();
+                    (actions, seen)
+                },
+            )
+        });
+        let (actions, seen) = match std::panic::catch_unwind(show) {
+            Ok(shown) => shown,
+            Err(panic) if drawn => std::panic::resume_unwind(panic),
+            Err(_) => {
+                crate::logfile::warn("the strip could not be drawn; trying again");
+                self.strip_retry_at = Some(now + std::time::Duration::from_secs(2));
+                return;
+            }
+        };
 
         // Remember where it was dragged to, and a width set by hand.
         if let Some((pos, ppp, width)) = seen {

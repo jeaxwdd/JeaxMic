@@ -108,8 +108,8 @@ pub(crate) fn request_audio_thread(sample_rate: u32, what: &'static str) {
 }
 
 /// Return freed memory to Windows. With `background`, also hand back pages that
-/// are not in use now, such as the hidden window's; any still needed come back
-/// from RAM in microseconds, so the voice does not notice.
+/// are not in use now, such as the hidden window's. Not while the voice runs:
+/// when RAM is full, pages still needed come back from disk.
 pub(crate) fn release_memory(background: bool) {
     #[cfg(windows)]
     {

@@ -100,6 +100,11 @@ impl Cleaner {
         (voice, self.level_gate)
     }
 
+    /// Frames DeepFilterNet did not finish in time.
+    pub fn late_frames(&self) -> u32 {
+        self.deep.as_ref().map_or(0, |deep| deep.late)
+    }
+
     pub fn state(&self, p: &Params) -> ModelState {
         match p.model {
             Model::Rnnoise => ModelState::Rnnoise,
@@ -475,6 +480,7 @@ struct DeepFilterWorker {
     seq: u64,
     ready: bool,
     settle: u32,
+    late: u32,
 }
 
 impl DeepFilterWorker {
@@ -525,6 +531,7 @@ impl DeepFilterWorker {
             seq: 0,
             ready: false,
             settle: 0,
+            late: 0,
         })
     }
 
@@ -551,6 +558,7 @@ impl DeepFilterWorker {
             Ok(()) => {}
             Err(TrySendError::Full(_)) => {
                 self.settle = DEEP_SETTLE_FRAMES;
+                self.late = self.late.wrapping_add(1);
                 return Ok(None); // worker backed up; skip rather than block
             }
             Err(TrySendError::Disconnected(_)) => return Err("DeepFilterNet worker exited".into()),
@@ -570,6 +578,7 @@ impl DeepFilterWorker {
                 Ok(DeepReply::Failed(e)) => return Err(e),
                 Err(RecvTimeoutError::Timeout) => {
                     self.settle = DEEP_SETTLE_FRAMES;
+                    self.late = self.late.wrapping_add(1);
                     return Ok(None);
                 }
                 Err(RecvTimeoutError::Disconnected) => {
@@ -597,6 +606,7 @@ mod tests {
             seq: 0,
             ready: true,
             settle: 0,
+            late: 0,
         });
 
         assert!(cleaner.deep_filter(&[0.0; FRAME], 1.0).is_none());
@@ -686,6 +696,7 @@ mod tests {
             seq: 0,
             ready: true,
             settle: 0,
+            late: 0,
         });
 
         let (bypassed, _) = cleaner.process(
@@ -731,6 +742,7 @@ mod tests {
             seq: 0,
             ready: true,
             settle: 0,
+            late: 0,
         };
         reply_tx.send(DeepReply::Frame(0, [0.1; FRAME])).unwrap();
         reply_tx.send(DeepReply::Frame(1, [0.5; FRAME])).unwrap();
@@ -767,6 +779,7 @@ mod tests {
             seq: 0,
             ready: true,
             settle: 0,
+            late: 0,
         };
 
         assert!(matches!(
@@ -1265,6 +1278,7 @@ mod tests {
             seq: 0,
             ready: true,
             settle: 0,
+            late: 0,
         };
         let mut run = |reply: Option<u64>| {
             if let Some(seq) = reply {

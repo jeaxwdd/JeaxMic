@@ -72,6 +72,8 @@ pub struct Stats {
     model: AtomicU32,
     /// Frames where the microphone delivered anything but digital silence.
     heard: AtomicU32,
+    /// Times the voice came too late: the output ran dry or a model was slow.
+    late: AtomicU32,
     history: Mutex<VecDeque<ScopeFrame>>,
 }
 
@@ -90,6 +92,7 @@ pub struct StatsSnapshot {
     pub prob: f32,
     pub model: ModelState,
     pub heard: u32,
+    pub late: u32,
 }
 
 /// One device as the host reports it. `id` is the backend id (`DeviceId::id`),
@@ -305,6 +308,8 @@ struct OutQueue {
     /// Extra depth learned from running dry.
     added: AtomicUsize,
     step: usize,
+    /// Times it ran dry.
+    dry: AtomicU32,
     /// Largest callback seen, in frames; the target covers two of them.
     period: AtomicUsize,
 }
@@ -317,6 +322,7 @@ impl OutQueue {
             base_target: rate as usize * TARGET_LATENCY_MS / 1000,
             added: AtomicUsize::new(0),
             step: rate as usize * LATENCY_STEP_MS / 1000,
+            dry: AtomicU32::new(0),
             period: AtomicUsize::new(0),
         }
     }
@@ -351,6 +357,7 @@ impl OutQueue {
         for frame in frames.by_ref() {
             let Some(s) = self.samples.pop() else {
                 self.primed.store(false, Ordering::Relaxed);
+                self.dry.fetch_add(1, Ordering::Relaxed);
                 // Only this callback writes it.
                 let added = self.added.load(Ordering::Relaxed) + self.step;
                 let most = self.step * (MAX_ADDED_LATENCY_MS / LATENCY_STEP_MS);
@@ -902,6 +909,11 @@ impl Engine {
     }
 
     #[cfg(test)]
+    pub(crate) fn set_late_for_test(&self, late: u32) {
+        self.stats.late.store(late, Ordering::Relaxed);
+    }
+
+    #[cfg(test)]
     pub(crate) fn set_meter_levels_for_test(&self, mic: f32, mix: f32, prob: f32) {
         set_f32(&self.stats.mic_peak, mic);
         set_f32(&self.stats.out_peak, mix);
@@ -916,6 +928,7 @@ impl Engine {
             prob: get_f32(&self.stats.prob),
             model: ModelState::from_u32(self.stats.model.load(Ordering::Relaxed)),
             heard: self.stats.heard.load(Ordering::Relaxed),
+            late: self.stats.late.load(Ordering::Relaxed),
         }
     }
 
@@ -1076,6 +1089,9 @@ fn process_loop(
             .model
             .store(cleaner.state(&p) as u32, Ordering::Relaxed);
         set_f32(&stats.out_peak, peak(&z));
+        let dry = out.queue.dry.load(Ordering::Relaxed);
+        let late = dry.wrapping_add(cleaner.late_frames());
+        stats.late.store(late, Ordering::Relaxed);
 
         out.send(&z, &mut scratch);
         if (p.monitor_on || p.monitor_clips)

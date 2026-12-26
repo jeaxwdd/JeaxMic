@@ -149,9 +149,23 @@ pub fn set_motion(ctx: &egui::Context, on: bool) {
 /// keeps the meters alive for a quarter of the drawing.
 pub const BACKGROUND_FRAME_MS: u64 = 66;
 
+/// Time between frames while the voice comes late: it goes before the picture.
+pub const CALM_FRAME_MS: u64 = 100;
+
+fn calm_id() -> egui::Id {
+    egui::Id::new("interface-calm")
+}
+
+pub fn set_calm(ctx: &egui::Context, on: bool) {
+    ctx.data_mut(|d| d.insert_temp(calm_id(), on));
+}
+
 /// Time between frames of moving parts: 60 fps while the window is in hand,
 /// half of that, and half the work, once the pointer rests.
 pub fn frame_ms(ctx: &egui::Context) -> u64 {
+    if ctx.data(|d| d.get_temp(calm_id())).unwrap_or(false) {
+        return CALM_FRAME_MS;
+    }
     ctx.input(|i| {
         if !i.focused {
             BACKGROUND_FRAME_MS
