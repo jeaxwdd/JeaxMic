@@ -4,7 +4,7 @@
 
 # JeaxMic
 
-**A clean microphone, voice effects and a soundboard for Discord, OBS and every other app.**
+**A clean microphone, voice effects and a soundboard for Discord, OBS and every other app and  just 40MB RAM.**
 
 Everything runs on your own PC. No account, no cloud.
 
